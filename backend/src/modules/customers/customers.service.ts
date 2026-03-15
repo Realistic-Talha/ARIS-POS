@@ -1,0 +1,168 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { PrismaService } from '../../prisma/prisma.service';
+
+@Injectable()
+export class CustomersService {
+	constructor(private readonly prisma: PrismaService) {}
+
+	async create(data: any) {
+		return this.prisma.customer.create({
+			data: {
+				name: data.name,
+				phone: data.phone || null,
+				companyName: data.companyName || null,
+				address: data.address || null,
+			},
+		});
+	}
+
+	async findAll() {
+		const customers = await this.prisma.customer.findMany({
+			orderBy: { createdAt: 'desc' },
+			include: {
+				_count: { select: { sales: true } },
+				sales: {
+					select: { totalAmount: true, date: true },
+					orderBy: { date: 'desc' },
+				},
+			},
+		});
+
+		return customers.map((customer) => {
+			const totalPurchases = customer.sales.reduce(
+				(sum, sale) => sum + Number(sale.totalAmount),
+				0,
+			);
+
+			return {
+				...customer,
+				totalPurchases,
+				totalSales: customer._count.sales,
+				lastPurchaseDate: customer.sales[0]?.date ?? null,
+			};
+		});
+	}
+
+	async findOne(id: string) {
+		const customer = await this.prisma.customer.findUnique({
+			where: { id },
+			include: {
+				sales: {
+					include: { items: true },
+					orderBy: { date: 'desc' },
+				},
+				payments: {
+					orderBy: { date: 'desc' },
+				},
+			},
+		});
+
+		if (!customer) {
+			throw new NotFoundException('Customer not found');
+		}
+
+		const totalPurchases = customer.sales.reduce(
+			(sum, sale) => sum + Number(sale.totalAmount),
+			0,
+		);
+
+		return {
+			...customer,
+			totalPurchases,
+		};
+	}
+
+	async update(id: string, data: any) {
+		return this.prisma.customer.update({
+			where: { id },
+			data: {
+				name: data.name,
+				phone: data.phone,
+				companyName: data.companyName,
+				address: data.address,
+			},
+		});
+	}
+
+	async remove(id: string) {
+		return this.prisma.customer.delete({ where: { id } });
+	}
+
+	async getPurchases(id: string) {
+		await this.ensureCustomerExists(id);
+
+		return this.prisma.sale.findMany({
+			where: { customerId: id },
+			include: {
+				items: true,
+			},
+			orderBy: { date: 'desc' },
+		});
+	}
+
+	async getPayments(id: string) {
+		await this.ensureCustomerExists(id);
+
+		return this.prisma.payment.findMany({
+			where: { customerId: id },
+			orderBy: { date: 'desc' },
+		});
+	}
+
+	async getRecentPayments(limit = 20) {
+		return this.prisma.payment.findMany({
+			include: {
+				customer: {
+					select: { id: true, name: true },
+				},
+			},
+			orderBy: { date: 'desc' },
+			take: limit,
+		});
+	}
+
+	async recordPayment(id: string, data: any) {
+		const amount = Number(data.amount ?? 0);
+		if (!amount || amount <= 0) {
+			throw new NotFoundException('Payment amount must be greater than zero');
+		}
+
+		return this.prisma.$transaction(async (tx) => {
+			const customer = await tx.customer.findUnique({ where: { id } });
+			if (!customer) {
+				throw new NotFoundException('Customer not found');
+			}
+
+			const nextBalance = Math.max(0, Number(customer.creditBalance) - amount);
+
+			const payment = await tx.payment.create({
+				data: {
+					customerId: id,
+					amount: new Prisma.Decimal(amount),
+					notes: data.notes || null,
+					date: data.date ? new Date(data.date) : new Date(),
+				},
+			});
+
+			await tx.customer.update({
+				where: { id },
+				data: {
+					creditBalance: new Prisma.Decimal(nextBalance),
+				},
+			});
+
+			return payment;
+		});
+	}
+
+	private async ensureCustomerExists(id: string) {
+		const exists = await this.prisma.customer.findUnique({
+			where: { id },
+			select: { id: true },
+		});
+		if (!exists) {
+			throw new NotFoundException('Customer not found');
+		}
+	}
+}

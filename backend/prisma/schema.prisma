@@ -1,0 +1,253 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String    @id @default(uuid())
+  email     String    @unique
+  password  String
+  name      String
+  role      Role      @default(USER)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+enum Role {
+  ADMIN
+  USER
+}
+
+model Category {
+  id        String    @id @default(uuid())
+  name      String    @unique
+  products  Product[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+model Product {
+  id                String    @id @default(uuid())
+  name              String
+  categoryId        String
+  category          Category  @relation(fields: [categoryId], references: [id])
+  unitType          UnitType
+  costPrice         Decimal
+  sellingPrice      Decimal
+  currentStock      Float     @default(0)
+  minStockLevel     Float     @default(0)
+  supplierId        String?
+  supplier          Supplier? @relation(fields: [supplierId], references: [id])
+  notes             String?
+  
+  saleItems         SaleItem[]
+  purchaseItems     PurchaseItem[]
+  inventoryLogs     InventoryLog[]
+  deliveries        Delivery[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+enum UnitType {
+  PIECE
+  BAG
+  KILOGRAM
+  TON
+  CUBIC_FEET
+  METER
+}
+
+model Customer {
+  id            String    @id @default(uuid())
+  name          String
+  phone         String?   @unique
+  companyName   String?
+  address       String?
+  creditBalance Decimal   @default(0)
+  
+  sales         Sale[]
+  payments      Payment[]
+  deliveries    Delivery[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+model Supplier {
+  id               String    @id @default(uuid())
+  name             String
+  phone            String?   @unique
+  address          String?
+  productsSupplied String?
+  notes            String?
+  
+  products         Product[]
+  purchases        Purchase[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+model Purchase {
+  id          String         @id @default(uuid())
+  supplierId  String
+  supplier    Supplier       @relation(fields: [supplierId], references: [id])
+  items       PurchaseItem[]
+  totalAmount Decimal
+  date        DateTime       @default(now())
+  status      PurchaseStatus @default(COMPLETED)
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+enum PurchaseStatus {
+  PENDING
+  COMPLETED
+  CANCELLED
+}
+
+model PurchaseItem {
+  id         String   @id @default(uuid())
+  purchaseId String
+  purchase   Purchase @relation(fields: [purchaseId], references: [id])
+  productId  String
+  product    Product  @relation(fields: [productId], references: [id])
+  quantity   Float
+  costPrice  Decimal
+  
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+model Sale {
+  id            String    @id @default(uuid())
+  customerId    String?
+  customer      Customer? @relation(fields: [customerId], references: [id])
+  items         SaleItem[]
+  subtotal      Decimal
+  discount      Decimal   @default(0)
+  totalAmount   Decimal
+  paymentMethod PaymentMethod
+  date          DateTime  @default(now())
+  status        SaleStatus @default(COMPLETED)
+  
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+enum SaleStatus {
+  PENDING
+  COMPLETED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  CASH
+  CREDIT
+  BANK_TRANSFER
+}
+
+model SaleItem {
+  id        String   @id @default(uuid())
+  saleId    String
+  sale      Sale     @relation(fields: [saleId], references: [id])
+  productId String
+  product   Product  @relation(fields: [productId], references: [id])
+  quantity  Float
+  price     Decimal
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model InventoryLog {
+  id        String         @id @default(uuid())
+  productId String
+  product   Product        @relation(fields: [productId], references: [id])
+  type      InventoryType
+  quantity  Float
+  notes     String?
+  date      DateTime       @default(now())
+
+  createdAt DateTime @default(now())
+}
+
+enum InventoryType {
+  PURCHASE
+  SALE
+  DAMAGE
+  ADJUSTMENT
+}
+
+model Delivery {
+  id             String    @id @default(uuid())
+  customerId     String
+  customer       Customer  @relation(fields: [customerId], references: [id])
+  productId      String
+  product        Product   @relation(fields: [productId], references: [id])
+  quantity       Float
+  address        String
+  deliveryCharge Decimal   @default(0)
+  status         DeliveryStatus @default(PENDING)
+  date           DateTime  @default(now())
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+enum DeliveryStatus {
+  PENDING
+  PREPARING
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+}
+
+model Expense {
+  id       String         @id @default(uuid())
+  category ExpenseCategory
+  amount   Decimal
+  date     DateTime       @default(now())
+  notes    String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+enum ExpenseCategory {
+  FUEL
+  WAGES
+  SHOP_RENT
+  MAINTENANCE
+  UTILITIES
+  OTHER
+}
+
+model Payment {
+  id         String   @id @default(uuid())
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id])
+  amount     Decimal
+  date       DateTime @default(now())
+  notes      String?
+
+  createdAt DateTime @default(now())
+}
+
+model Setting {
+  id    String @id @default(uuid())
+  key   String @unique
+  value String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}

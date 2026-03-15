@@ -1,0 +1,16 @@
+{
+  "name": "al-rajput-iron-store-pos",
+  "version": "1.0.0",
+  "description": "Desktop Application for Al-Rajput Iron Store",
+  "main": "dist/main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "tsc && electron-builder",
+    "watch": "tsc -w"
+  },
+  "devDependencies": {
+    "electron": "^29.1.5",
+    "electron-builder": "^24.13.3",
+    "typescript": "^5.4.5"
+  }
+}
