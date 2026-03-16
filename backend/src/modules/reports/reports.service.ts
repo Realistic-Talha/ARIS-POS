@@ -98,4 +98,132 @@ export class ReportsService {
 			],
 		};
 	}
+
+	async getDailyLog(dateStr?: string) {
+		const target = dateStr ? new Date(dateStr) : new Date();
+		// Always use UTC for day boundaries and strip milliseconds
+		const dayStart = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth(), target.getUTCDate(), 0, 0, 0, 0));
+		const dayEnd = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth(), target.getUTCDate(), 23, 59, 59, 999));
+
+		const [sales, purchases, expenses, deliveries, payments] = await Promise.all([
+			this.prisma.sale.findMany({
+				where: { date: { gte: dayStart, lte: dayEnd } },
+				include: {
+					customer: true,
+					items: { include: { product: true } },
+				},
+				orderBy: { date: 'asc' },
+			}),
+			this.prisma.purchase.findMany({
+				where: { date: { gte: dayStart, lte: dayEnd } },
+				include: {
+					supplier: true,
+					items: { include: { product: true } },
+				},
+				orderBy: { date: 'asc' },
+			}),
+			this.prisma.expense.findMany({
+				where: { date: { gte: dayStart, lte: dayEnd } },
+				orderBy: { date: 'asc' },
+			}),
+			this.prisma.delivery.findMany({
+				where: { date: { gte: dayStart, lte: dayEnd } },
+				include: { customer: true, product: true },
+				orderBy: { date: 'asc' },
+			}),
+			this.prisma.payment.findMany({
+				where: { date: { gte: dayStart, lte: dayEnd } },
+				include: { customer: true },
+				orderBy: { date: 'asc' },
+			}),
+		]);
+
+		const totalRevenue = sales.reduce((sum, sale) => sum + Number(sale.totalAmount), 0);
+		const totalDiscount = sales.reduce((sum, sale) => sum + Number(sale.discount), 0);
+		const totalPurchases = purchases.reduce((sum, p) => sum + Number(p.totalAmount), 0);
+		const totalExpenses = expenses.reduce((sum, e) => sum + Number(e.amount), 0);
+		const totalPaymentsIn = payments.reduce((sum, p) => sum + Number(p.amount), 0);
+		const cashRevenue = sales
+			.filter((s) => s.paymentMethod === 'CASH')
+			.reduce((sum, s) => sum + Number(s.totalAmount), 0);
+
+		// Upsert the daily log summary in the database
+		const summary = {
+			totalRevenue,
+			totalDiscount,
+			totalPurchases,
+			totalExpenses,
+			totalPaymentsIn,
+			cashRevenue,
+			netCashFlow: cashRevenue + totalPaymentsIn - totalPurchases - totalExpenses,
+			salesCount: sales.length,
+			purchasesCount: purchases.length,
+			expensesCount: expenses.length,
+			deliveriesCount: deliveries.length,
+		};
+		await this.prisma.dailyLog.upsert({
+			where: { date: dayStart },
+			update: { summary },
+			create: { date: dayStart, summary },
+		});
+
+		return {
+			date: dayStart.toISOString(),
+			summary,
+			sales: sales.map((sale) => ({
+				id: sale.id,
+				time: sale.date,
+				customer: sale.customer?.name ?? 'Walk-in Customer',
+				items: sale.items.map((item) => ({
+					name: item.product.name,
+					qty: Number(item.quantity),
+					unit: item.product.unitType,
+					price: Number(item.price),
+				})),
+				subtotal: Number(sale.subtotal),
+				discount: Number(sale.discount),
+				total: Number(sale.totalAmount),
+				paymentMethod: sale.paymentMethod,
+				status: sale.status,
+			})),
+			purchases: purchases.map((purchase) => ({
+				id: purchase.id,
+				time: purchase.date,
+				supplier: purchase.supplier.name,
+				items: purchase.items.map((item) => ({
+					name: item.product.name,
+					qty: Number(item.quantity),
+					unit: item.product.unitType,
+					costPrice: Number(item.costPrice),
+				})),
+				total: Number(purchase.totalAmount),
+				status: purchase.status,
+			})),
+			expenses: expenses.map((expense) => ({
+				id: expense.id,
+				time: expense.date,
+				category: expense.category,
+				amount: Number(expense.amount),
+				notes: expense.notes ?? '',
+			})),
+			deliveries: deliveries.map((delivery) => ({
+				id: delivery.id,
+				time: delivery.date,
+				customer: delivery.customer.name,
+				product: delivery.product.name,
+				qty: Number(delivery.quantity),
+				unit: delivery.product.unitType,
+				charge: Number(delivery.deliveryCharge),
+				status: delivery.status,
+				address: delivery.address,
+			})),
+			payments: payments.map((payment) => ({
+				id: payment.id,
+				time: payment.date,
+				customer: payment.customer.name,
+				amount: Number(payment.amount),
+				notes: payment.notes ?? '',
+			})),
+		};
+	}
 }

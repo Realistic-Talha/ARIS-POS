@@ -73,6 +73,56 @@ export class CustomersService {
 		};
 	}
 
+	async getHistory(id: string) {
+		await this.ensureCustomerExists(id);
+
+		// Fetch all sales, payments, and deliveries for the customer
+		const [sales, payments, deliveries] = await Promise.all([
+			this.prisma.sale.findMany({
+				where: { customerId: id },
+				orderBy: { date: 'desc' },
+			}),
+			this.prisma.payment.findMany({
+				where: { customerId: id },
+				orderBy: { date: 'desc' },
+			}),
+			this.prisma.delivery.findMany({
+				where: { customerId: id },
+				orderBy: { date: 'desc' },
+			}),
+		]);
+
+		// Map all events to a unified format
+		const events = [
+			...sales.map((s: any) => ({
+				type: 'sale',
+				id: s.id,
+				date: s.date,
+				amount: Number(s.totalAmount),
+				details: s,
+			})),
+			...payments.map((p: any) => ({
+				type: 'payment',
+				id: p.id,
+				date: p.date,
+				amount: Number(p.amount),
+				details: p,
+			})),
+			...deliveries.map((d: any) => ({
+				type: 'delivery',
+				id: d.id,
+				date: d.date,
+				amount: Number(d.deliveryCharge ?? 0),
+				details: d,
+			})),
+		];
+
+		// Sort all events by date descending
+		events.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+
+		return events;
+	}
+
 	async update(id: string, data: any) {
 		return this.prisma.customer.update({
 			where: { id },

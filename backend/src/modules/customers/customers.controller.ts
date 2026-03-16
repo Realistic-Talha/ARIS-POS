@@ -1,3 +1,4 @@
+
 import {
 	Body,
 	Controller,
@@ -26,6 +27,11 @@ export class CustomersController {
 	@Get(':id')
 	findOne(@Param('id') id: string) {
 		return this.customersService.findOne(id);
+	}
+
+	@Get(':id/history')
+	getHistory(@Param('id') id: string) {
+		return this.customersService.getHistory(id);
 	}
 
 	@Patch(':id')

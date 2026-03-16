@@ -169,6 +169,14 @@ model SaleItem {
   updatedAt DateTime @updatedAt
 }
 
+model DailyLog {
+  id        String   @id @default(uuid())
+  date      DateTime @unique
+  summary   Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
 model InventoryLog {
   id        String         @id @default(uuid())
   productId String
