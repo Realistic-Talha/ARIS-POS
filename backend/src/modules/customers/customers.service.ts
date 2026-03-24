@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 
@@ -22,24 +22,30 @@ export class CustomersService {
 			orderBy: { createdAt: 'desc' },
 			include: {
 				_count: { select: { sales: true } },
-				sales: {
-					select: { totalAmount: true, date: true },
-					orderBy: { date: 'desc' },
-				},
 			},
 		});
 
+		const salesAgg = await this.prisma.sale.groupBy({
+			by: ['customerId'],
+			_sum: { totalAmount: true },
+			_max: { date: true },
+		});
+
+		const salesMap = new Map(
+			salesAgg
+				.filter((row) => row.customerId)
+				.map((row) => [row.customerId as string, row]),
+		);
+
 		return customers.map((customer) => {
-			const totalPurchases = customer.sales.reduce(
-				(sum, sale) => sum + Number(sale.totalAmount),
-				0,
-			);
+			const agg = salesMap.get(customer.id);
+			const totalPurchases = Number(agg?._sum.totalAmount ?? 0);
 
 			return {
 				...customer,
 				totalPurchases,
 				totalSales: customer._count.sales,
-				lastPurchaseDate: customer.sales[0]?.date ?? null,
+				lastPurchaseDate: agg?._max.date ?? null,
 			};
 		});
 	}
@@ -174,8 +180,8 @@ export class CustomersService {
 
 	async recordPayment(id: string, data: any) {
 		const amount = Number(data.amount ?? 0);
-		if (!amount || amount <= 0) {
-			throw new NotFoundException('Payment amount must be greater than zero');
+		if (!Number.isFinite(amount) || amount <= 0) {
+			throw new BadRequestException('Payment amount must be greater than zero');
 		}
 
 		return this.prisma.$transaction(async (tx) => {

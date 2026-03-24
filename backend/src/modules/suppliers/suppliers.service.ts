@@ -22,19 +22,20 @@ export class SuppliersService {
 			orderBy: { createdAt: 'desc' },
 			include: {
 				_count: { select: { purchases: true } },
-				purchases: {
-					select: { totalAmount: true },
-				},
 			},
 		});
+
+		const purchaseAgg = await this.prisma.purchase.groupBy({
+			by: ['supplierId'],
+			_sum: { totalAmount: true },
+		});
+
+		const purchaseMap = new Map(purchaseAgg.map((row) => [row.supplierId, row]));
 
 		return suppliers.map((supplier) => ({
 			...supplier,
 			totalOrders: supplier._count.purchases,
-			outstanding: supplier.purchases.reduce(
-				(sum, purchase) => sum + Number(purchase.totalAmount),
-				0,
-			),
+			outstanding: Number(purchaseMap.get(supplier.id)?._sum.totalAmount ?? 0),
 		}));
 	}
 

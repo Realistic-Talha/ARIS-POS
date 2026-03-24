@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Plus, ShoppingBag, X, Check, Download } from 'lucide-react';
-import { exportToCSV } from '@/lib/export';
+import { exportRecordsToPDF, exportToCSV } from '@/lib/export';
 import { api, formatBackendDate, toNumber } from '@/lib/api';
 
 type Purchase = {
@@ -13,16 +13,24 @@ type Purchase = {
   status: string;
 };
 
+type PurchaseStatus = 'PENDING' | 'COMPLETED' | 'CANCELLED';
+const PURCHASE_STATUS_OPTIONS: PurchaseStatus[] = ['PENDING', 'COMPLETED', 'CANCELLED'];
+
 type Supplier = { id: string; name: string };
 type Product = { id: string; name: string };
+const PURCHASES_PAGE_SIZE = 20;
 
 export default function Purchases() {
   const [purchases, setPurchases] = useState<Purchase[]>([]);
+  const [visiblePurchases, setVisiblePurchases] = useState(PURCHASES_PAGE_SIZE);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [showNew, setShowNew] = useState(false);
+  const [updatingPurchaseId, setUpdatingPurchaseId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [supplierId, setSupplierId] = useState('');
   const [purchaseDate, setPurchaseDate] = useState(new Date().toISOString().slice(0, 10));
+  const [purchaseStatus, setPurchaseStatus] = useState<PurchaseStatus>('COMPLETED');
   const [items, setItems] = useState([{ productId: '', quantity: 1, costPrice: 0 }]);
 
   const loadData = async () => {
@@ -42,6 +50,7 @@ export default function Purchases() {
         status: purchase.status,
       })),
     );
+    setVisiblePurchases(PURCHASES_PAGE_SIZE);
 
     setSuppliers((supplierResponse.data as any[]).map((supplier) => ({ id: supplier.id, name: supplier.name })));
     setProducts((productResponse.data as any[]).map((product) => ({ id: product.id, name: product.name })));
@@ -55,6 +64,19 @@ export default function Purchases() {
     loadData().catch(() => undefined);
   }, []);
 
+  const updatePurchaseStatus = async (purchaseId: string, status: PurchaseStatus) => {
+    setActionError(null);
+    setUpdatingPurchaseId(purchaseId);
+    try {
+      await api.patch(`/purchases/${purchaseId}/status`, { status });
+      await loadData();
+    } catch (error: any) {
+      setActionError(error?.response?.data?.message ?? 'Failed to update purchase status');
+    } finally {
+      setUpdatingPurchaseId(null);
+    }
+  };
+
   const addItem = () => setItems((prev) => [...prev, { productId: '', quantity: 1, costPrice: 0 }]);
   const removeItem = (index: number) => setItems((prev) => prev.filter((_, itemIndex) => itemIndex !== index));
 
@@ -66,6 +88,20 @@ export default function Purchases() {
           <p className="text-sm text-muted-foreground mt-0.5">Manage stock procurement from suppliers</p>
         </div>
         <div className="flex items-center gap-2">
+          <button
+            onClick={() => exportRecordsToPDF('Purchase Register', purchases.map((purchase) => ({
+              id: purchase.id,
+              supplier: purchase.supplier,
+              date: purchase.date,
+              items: purchase.items,
+              totalAmount: purchase.total,
+              status: purchase.status,
+            })), 'purchase_register')}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-lg border border-border bg-card text-sm font-semibold hover:border-primary/40 hover:text-primary transition-all"
+          >
+            <Download className="w-4 h-4" />
+            Export PDF
+          </button>
           <button
             onClick={() => exportToCSV('purchases', purchases.map((purchase) => ({
               ID: purchase.id,
@@ -87,6 +123,9 @@ export default function Purchases() {
       </motion.div>
 
       <motion.div className="rounded-xl border border-border bg-card overflow-hidden" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
+        {actionError && (
+          <div className="px-4 py-3 text-sm text-red-600 bg-red-500/10 border-b border-red-500/20">{actionError}</div>
+        )}
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border bg-muted/30">
@@ -96,18 +135,56 @@ export default function Purchases() {
             </tr>
           </thead>
           <tbody>
-            {purchases.map((purchase) => (
+            {purchases.slice(0, visiblePurchases).map((purchase) => (
               <tr key={purchase.id} className="border-b border-border/50 hover:bg-muted/20 transition-colors">
                 <td className="px-4 py-3 font-mono text-xs text-primary font-semibold">{purchase.id}</td>
                 <td className="px-4 py-3 font-medium text-foreground">{purchase.supplier}</td>
                 <td className="px-4 py-3 text-muted-foreground">{purchase.date}</td>
                 <td className="px-4 py-3 text-foreground">{purchase.items} items</td>
                 <td className="px-4 py-3 font-bold text-foreground">Rs. {purchase.total.toLocaleString()}</td>
-                <td className="px-4 py-3">{purchase.status}</td>
+                <td className="px-4 py-3">
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={purchase.status}
+                      disabled={updatingPurchaseId === purchase.id}
+                      onChange={(event) => updatePurchaseStatus(purchase.id, event.target.value as PurchaseStatus)}
+                      className="px-2 py-1 text-xs rounded-md border border-border bg-background text-foreground disabled:opacity-60"
+                    >
+                      {PURCHASE_STATUS_OPTIONS.map((status) => (
+                        <option key={status} value={status}>
+                          {status}
+                        </option>
+                      ))}
+                    </select>
+                    {updatingPurchaseId === purchase.id && <span className="text-xs text-muted-foreground">Updating...</span>}
+                  </div>
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
+        {purchases.length > PURCHASES_PAGE_SIZE && (
+          <div className="px-4 py-3 border-t border-border bg-muted/10 flex items-center justify-center gap-2">
+            {visiblePurchases < purchases.length && (
+              <button
+                type="button"
+                onClick={() => setVisiblePurchases((prev) => prev + PURCHASES_PAGE_SIZE)}
+                className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-border bg-card hover:border-primary/40 hover:text-primary transition-all"
+              >
+                Show more ({Math.min(PURCHASES_PAGE_SIZE, purchases.length - visiblePurchases)} more)
+              </button>
+            )}
+            {visiblePurchases > PURCHASES_PAGE_SIZE && (
+              <button
+                type="button"
+                onClick={() => setVisiblePurchases(PURCHASES_PAGE_SIZE)}
+                className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-border bg-card hover:border-primary/40 hover:text-primary transition-all"
+              >
+                Show less
+              </button>
+            )}
+          </div>
+        )}
       </motion.div>
 
       <AnimatePresence>
@@ -132,9 +209,28 @@ export default function Purchases() {
                   </div>
                 </div>
                 <div>
+                  <label className="text-xs font-semibold text-muted-foreground block mb-1.5">Status</label>
+                  <select
+                    value={purchaseStatus}
+                    onChange={(event) => setPurchaseStatus(event.target.value as PurchaseStatus)}
+                    className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground"
+                  >
+                    {PURCHASE_STATUS_OPTIONS.map((status) => (
+                      <option key={status} value={status}>
+                        {status}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
                   <div className="flex items-center justify-between mb-3">
                     <h4 className="text-sm font-semibold text-foreground">Purchase Items</h4>
                     <button onClick={addItem} className="text-xs text-primary font-semibold">Add Item</button>
+                  </div>
+                  <div className="grid grid-cols-12 gap-2 mb-2 px-3 py-2 border border-border/50 bg-muted/20 rounded-lg">
+                    <div className="col-span-6 text-xs font-semibold text-muted-foreground">Product</div>
+                    <div className="col-span-2 text-xs font-semibold text-muted-foreground">Quantity</div>
+                    <div className="col-span-3 text-xs font-semibold text-muted-foreground">Cost Price (Rs.)</div>
                   </div>
                   <div className="space-y-2">
                     {items.map((item, index) => (
@@ -158,10 +254,12 @@ export default function Purchases() {
                     await api.post('/purchases', {
                       supplierId,
                       date: purchaseDate,
+                      status: purchaseStatus,
                       items: items.filter((item) => item.productId && item.quantity > 0 && item.costPrice > 0),
                     });
                     setShowNew(false);
                     setItems([{ productId: '', quantity: 1, costPrice: 0 }]);
+                    setPurchaseStatus('COMPLETED');
                     await loadData();
                   }}
                   className="px-5 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-bold shadow-lg shadow-primary/25 flex items-center gap-2"

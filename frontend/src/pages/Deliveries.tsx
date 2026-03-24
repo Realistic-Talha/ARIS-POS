@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Plus, X, Download } from 'lucide-react';
-import { exportToCSV } from '@/lib/export';
+import { exportRecordsToPDF, exportToCSV } from '@/lib/export';
 import { api, formatBackendDate, toNumber } from '@/lib/api';
 
 type Delivery = {
@@ -23,6 +23,7 @@ export default function Deliveries() {
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [customers, setCustomers] = useState<BasicOption[]>([]);
   const [products, setProducts] = useState<BasicOption[]>([]);
+  const [visibleDeliveries, setVisibleDeliveries] = useState(20);
   const [showNew, setShowNew] = useState(false);
   const [form, setForm] = useState({ customerId: '', productId: '', quantity: 1, address: '', deliveryCharge: 0 });
 
@@ -53,6 +54,7 @@ export default function Deliveries() {
 
     setCustomers(customerList);
     setProducts(productList);
+    setVisibleDeliveries(20);
 
     if (!form.customerId && customerList.length > 0) {
       setForm((prev) => ({ ...prev, customerId: customerList[0].id }));
@@ -76,6 +78,22 @@ export default function Deliveries() {
         </div>
         <div className="flex items-center gap-2">
           <button
+            onClick={() => exportRecordsToPDF('Delivery Register', deliveries.map((delivery) => ({
+              id: delivery.id,
+              customer: delivery.customer,
+              product: delivery.product,
+              quantity: delivery.quantity,
+              address: delivery.address,
+              charge: delivery.charge,
+              status: delivery.status,
+              date: delivery.date,
+            })), 'delivery_register')}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-lg border border-border bg-card text-sm font-semibold hover:border-primary/40 hover:text-primary transition-all"
+          >
+            <Download className="w-4 h-4" />
+            Export PDF
+          </button>
+          <button
             onClick={() => exportToCSV('deliveries', deliveries.map((delivery) => ({
               ID: delivery.id,
               Customer: delivery.customer,
@@ -98,7 +116,7 @@ export default function Deliveries() {
       </motion.div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-        {deliveries.map((delivery) => (
+        {deliveries.slice(0, visibleDeliveries).map((delivery) => (
           <div key={delivery.id} className="rounded-xl border border-border bg-card p-4">
             <div className="flex items-center justify-between">
               <div>
@@ -130,6 +148,20 @@ export default function Deliveries() {
           </div>
         ))}
       </div>
+      {deliveries.length > 20 && (
+        <div className="flex justify-center gap-2 pt-4">
+          {visibleDeliveries < deliveries.length && (
+            <button onClick={() => setVisibleDeliveries((p) => p + 20)} className="px-4 py-2 rounded-lg bg-muted text-sm font-semibold hover:bg-muted/80 transition-colors">
+              Show more
+            </button>
+          )}
+          {visibleDeliveries > 20 && (
+            <button onClick={() => setVisibleDeliveries(20)} className="px-4 py-2 rounded-lg bg-muted text-sm font-semibold hover:bg-muted/80 transition-colors">
+              Show less
+            </button>
+          )}
+        </div>
+      )}
 
       <AnimatePresence>
         {showNew && (

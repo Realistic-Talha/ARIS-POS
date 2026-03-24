@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Plus, X, Download } from 'lucide-react';
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts';
-import { exportToCSV } from '@/lib/export';
+import { exportRecordsToPDF, exportToCSV } from '@/lib/export';
 import { api, formatBackendDate, toNumber } from '@/lib/api';
 
 type Expense = {
@@ -24,6 +24,7 @@ const categoryColors: Record<string, string> = {
 
 export default function Expenses() {
   const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [visibleExpenses, setVisibleExpenses] = useState(20);
   const [showAdd, setShowAdd] = useState(false);
   const [form, setForm] = useState({ category: 'OTHER', amount: 0, date: new Date().toISOString().slice(0, 10), notes: '' });
 
@@ -37,8 +38,7 @@ export default function Expenses() {
         date: formatBackendDate(expense.date),
         notes: expense.notes ?? '',
       })),
-    );
-  };
+    );    setVisibleExpenses(20);  };
 
   useEffect(() => {
     loadExpenses().catch(() => undefined);
@@ -64,6 +64,19 @@ export default function Expenses() {
           <p className="text-sm text-muted-foreground mt-0.5">Track store expenditures</p>
         </div>
         <div className="flex items-center gap-2">
+          <button
+            onClick={() => exportRecordsToPDF('Expense Register', expenses.map((expense) => ({
+              id: expense.id,
+              category: expense.category,
+              amount: expense.amount,
+              date: expense.date,
+              notes: expense.notes,
+            })), 'expense_register')}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-lg border border-border bg-card text-sm font-semibold hover:border-primary/40 hover:text-primary transition-all"
+          >
+            <Download className="w-4 h-4" />
+            Export PDF
+          </button>
           <button
             onClick={() => exportToCSV('expenses', expenses.map((expense) => ({
               ID: expense.id,
@@ -103,7 +116,7 @@ export default function Expenses() {
 
         <div className="lg:col-span-2 rounded-xl border border-border bg-card overflow-hidden">
           <div className="divide-y divide-border/50">
-            {expenses.map((expense) => (
+            {expenses.slice(0, visibleExpenses).map((expense) => (
               <div key={expense.id} className="flex items-center gap-4 px-4 py-3 hover:bg-muted/20 transition-colors">
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-semibold text-foreground">{expense.category}</p>
@@ -116,6 +129,28 @@ export default function Expenses() {
               </div>
             ))}
           </div>
+          {expenses.length > 20 && (
+            <div className="px-4 py-3 border-t border-border bg-muted/10 flex items-center justify-center gap-2">
+              {visibleExpenses < expenses.length && (
+                <button
+                  type="button"
+                  onClick={() => setVisibleExpenses((prev) => prev + 20)}
+                  className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-border bg-card hover:border-primary/40 hover:text-primary transition-all"
+                >
+                  Show more ({Math.min(20, expenses.length - visibleExpenses)} more)
+                </button>
+              )}
+              {visibleExpenses > 20 && (
+                <button
+                  type="button"
+                  onClick={() => setVisibleExpenses(20)}
+                  className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-border bg-card hover:border-primary/40 hover:text-primary transition-all"
+                >
+                  Show less
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
 

@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { ExpenseCategory, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 
@@ -6,11 +6,29 @@ import { PrismaService } from '../../prisma/prisma.service';
 export class ExpensesService {
 	constructor(private readonly prisma: PrismaService) {}
 
+	private toPositiveNumber(value: unknown, field: string) {
+		const numeric = Number(value);
+		if (!Number.isFinite(numeric) || numeric <= 0) {
+			throw new BadRequestException(`${field} must be greater than zero`);
+		}
+		return numeric;
+	}
+
+	private parseCategory(value: unknown): ExpenseCategory {
+		if (!value || !Object.values(ExpenseCategory).includes(value as ExpenseCategory)) {
+			throw new BadRequestException('Invalid expense category');
+		}
+		return value as ExpenseCategory;
+	}
+
 	async create(data: any) {
+		const amount = this.toPositiveNumber(data.amount, 'amount');
+		const category = this.parseCategory(data.category);
+
 		return this.prisma.expense.create({
 			data: {
-				category: data.category as ExpenseCategory,
-				amount: new Prisma.Decimal(Number(data.amount)),
+				category,
+				amount: new Prisma.Decimal(amount),
 				date: data.date ? new Date(data.date) : new Date(),
 				notes: data.notes || null,
 			},
@@ -35,8 +53,11 @@ export class ExpensesService {
 		return this.prisma.expense.update({
 			where: { id },
 			data: {
-				category: data.category,
-				amount: data.amount != null ? new Prisma.Decimal(Number(data.amount)) : undefined,
+				category: data.category != null ? this.parseCategory(data.category) : undefined,
+				amount:
+					data.amount != null
+						? new Prisma.Decimal(this.toPositiveNumber(data.amount, 'amount'))
+						: undefined,
 				date: data.date ? new Date(data.date) : undefined,
 				notes: data.notes,
 			},

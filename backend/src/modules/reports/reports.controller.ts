@@ -11,7 +11,7 @@ export class ReportsController {
 	}
 
 	@Get('daily')
-	getDailyLog(@Query('date') date?: string) {
-		return this.reportsService.getDailyLog(date);
+	getDailyLog(@Query('date') date?: string, @Query('tzOffsetMinutes') tzOffsetMinutes?: string) {
+		return this.reportsService.getDailyLog(date, tzOffsetMinutes);
 	}
 }

@@ -14,6 +14,8 @@ import {
   BarChart3,
   Building2,
   Zap,
+  CalendarDays,
+  RotateCcw,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -25,10 +27,12 @@ const navigation = [
   { name: 'Customers', href: '/customers', icon: Users },
   { name: 'Suppliers', href: '/suppliers', icon: Building2 },
   { name: 'Purchases', href: '/purchases', icon: ShoppingBag },
+  { name: 'Returns', href: '/returns', icon: RotateCcw },
   { name: 'Credit Ledger', href: '/credit', icon: CreditCard },
   { name: 'Deliveries', href: '/deliveries', icon: TruckIcon },
   { name: 'Expenses', href: '/expenses', icon: Receipt },
   { name: 'Reports', href: '/reports', icon: BarChart3 },
+  { name: 'Daily Log', href: '/daily-log', icon: CalendarDays },
   { name: 'Settings', href: '/settings', icon: Settings },
 ];
 

@@ -8,6 +8,7 @@ generator client {
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 model User {
@@ -46,9 +47,11 @@ model Product {
   supplierId        String?
   supplier          Supplier? @relation(fields: [supplierId], references: [id])
   notes             String?
+  isActive          Boolean   @default(true)
   
   saleItems         SaleItem[]
   purchaseItems     PurchaseItem[]
+  returnItems       ReturnItem[]
   inventoryLogs     InventoryLog[]
   deliveries        Delivery[]
 
@@ -101,6 +104,7 @@ model Purchase {
   supplierId  String
   supplier    Supplier       @relation(fields: [supplierId], references: [id])
   items       PurchaseItem[]
+  returns     Return[]
   totalAmount Decimal
   date        DateTime       @default(now())
   status      PurchaseStatus @default(COMPLETED)
@@ -133,6 +137,7 @@ model Sale {
   customerId    String?
   customer      Customer? @relation(fields: [customerId], references: [id])
   items         SaleItem[]
+  returns       Return[]
   subtotal      Decimal
   discount      Decimal   @default(0)
   totalAmount   Decimal
@@ -249,6 +254,41 @@ model Payment {
   notes      String?
 
   createdAt DateTime @default(now())
+}
+
+model Return {
+  id           String      @id @default(uuid())
+  type         ReturnType
+  saleId       String?
+  sale         Sale?       @relation(fields: [saleId], references: [id])
+  purchaseId   String?
+  purchase     Purchase?   @relation(fields: [purchaseId], references: [id])
+  items        ReturnItem[]
+  totalAmount  Decimal
+  refundAmount Decimal     @default(0)
+  notes        String?
+  date         DateTime    @default(now())
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+enum ReturnType {
+  SALE_RETURN
+  PURCHASE_RETURN
+}
+
+model ReturnItem {
+  id        String   @id @default(uuid())
+  returnId  String
+  return    Return   @relation(fields: [returnId], references: [id])
+  productId String
+  product   Product  @relation(fields: [productId], references: [id])
+  quantity  Float
+  unitPrice Decimal
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 model Setting {

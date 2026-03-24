@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Plus, Search, Download } from 'lucide-react';
-import { exportToCSV } from '@/lib/export';
+import { exportRecordsToPDF, exportToCSV } from '@/lib/export';
 import { api, toNumber } from '@/lib/api';
 
 type Supplier = {
@@ -16,6 +16,7 @@ type Supplier = {
 
 export default function Suppliers() {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [visibleSuppliers, setVisibleSuppliers] = useState(20);
   const [search, setSearch] = useState('');
   const [showAdd, setShowAdd] = useState(false);
   const [form, setForm] = useState({ name: '', phone: '', address: '', productsSupplied: '', notes: '' });
@@ -33,6 +34,7 @@ export default function Suppliers() {
         totalOrders: supplier.totalOrders ?? 0,
       })),
     );
+    setVisibleSuppliers(20);
   };
 
   useEffect(() => {
@@ -55,6 +57,21 @@ export default function Suppliers() {
           <p className="text-sm text-muted-foreground mt-0.5">{suppliers.length} active suppliers</p>
         </div>
         <div className="flex items-center gap-2">
+          <button
+            onClick={() => exportRecordsToPDF('Supplier Directory', suppliers.map((supplier) => ({
+              id: supplier.id,
+              name: supplier.name,
+              phone: supplier.phone,
+              address: supplier.address,
+              products: supplier.productsSupplied,
+              outstanding: supplier.outstanding,
+              totalOrders: supplier.totalOrders,
+            })), 'supplier_directory')}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-lg border border-border bg-card text-sm font-semibold hover:border-primary/40 hover:text-primary transition-all"
+          >
+            <Download className="w-4 h-4" />
+            Export PDF
+          </button>
           <button
             onClick={() => exportToCSV('suppliers', suppliers.map((supplier) => ({
               ID: supplier.id,
@@ -91,7 +108,7 @@ export default function Suppliers() {
             </tr>
           </thead>
           <tbody>
-            {filtered.map((supplier) => (
+            {filtered.slice(0, visibleSuppliers).map((supplier) => (
               <tr key={supplier.id} className="border-b border-border/50 hover:bg-muted/20 transition-colors">
                 <td className="px-4 py-3 font-medium text-foreground">{supplier.name}</td>
                 <td className="px-4 py-3 text-muted-foreground">{supplier.phone || '-'}</td>
@@ -102,6 +119,28 @@ export default function Suppliers() {
             ))}
           </tbody>
         </table>
+        {filtered.length > 20 && (
+          <div className="px-4 py-3 border-t border-border bg-muted/10 flex items-center justify-center gap-2">
+            {visibleSuppliers < filtered.length && (
+              <button
+                type="button"
+                onClick={() => setVisibleSuppliers((prev) => prev + 20)}
+                className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-border bg-card hover:border-primary/40 hover:text-primary transition-all"
+              >
+                Show more ({Math.min(20, filtered.length - visibleSuppliers)} more)
+              </button>
+            )}
+            {visibleSuppliers > 20 && (
+              <button
+                type="button"
+                onClick={() => setVisibleSuppliers(20)}
+                className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-border bg-card hover:border-primary/40 hover:text-primary transition-all"
+              >
+                Show less
+              </button>
+            )}
+          </div>
+        )}
       </motion.div>
 
       {showAdd && (

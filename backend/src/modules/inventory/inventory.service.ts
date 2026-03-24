@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InventoryType } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 
@@ -6,39 +6,61 @@ import { PrismaService } from '../../prisma/prisma.service';
 export class InventoryService {
   constructor(private prisma: PrismaService) {}
 
+  private toFiniteNumber(value: unknown, field: string) {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric)) {
+      throw new BadRequestException(`${field} must be a valid number`);
+    }
+    return numeric;
+  }
+
   async adjustStock(data: any) {
     const productId = data.productId ?? data.product?.connect?.id;
     if (!productId) {
       throw new NotFoundException('Product is required');
     }
 
+    if (!data?.type || !Object.values(InventoryType).includes(data.type)) {
+      throw new BadRequestException('type is invalid');
+    }
+
+    const quantity = this.toFiniteNumber(data.quantity, 'quantity');
+    if (data.type !== InventoryType.ADJUSTMENT && quantity <= 0) {
+      throw new BadRequestException('quantity must be greater than zero');
+    }
+    if (data.type === InventoryType.ADJUSTMENT && quantity === 0) {
+      throw new BadRequestException('adjustment quantity cannot be zero');
+    }
+
     return this.prisma.$transaction(async (tx: any) => {
-      // Create log
-      const log = await tx.inventoryLog.create({
-        data: {
-          productId,
-          type: data.type as InventoryType,
-          quantity: Number(data.quantity),
-          notes: data.notes || null,
-        },
-      });
-      
-      // We must adjust the product stock based on the quantity and type
       const product = await tx.product.findUnique({
          where: { id: productId }
       });
       if (!product) throw new NotFoundException('Product not found');
-      
+
       let newStock = product.currentStock;
-      const type = data.type;
+      const type = data.type as InventoryType;
       
-      if (type === 'PURCHASE') {
-         newStock += data.quantity;
-      } else if (type === 'SALE' || type === 'DAMAGE') {
-         newStock -= data.quantity;
-      } else if (type === 'ADJUSTMENT') {
-         newStock += data.quantity; // Positive or negative arbitrary adjustment
+      if (type === InventoryType.PURCHASE) {
+         newStock += quantity;
+      } else if (type === InventoryType.SALE || type === InventoryType.DAMAGE) {
+         newStock -= quantity;
+      } else if (type === InventoryType.ADJUSTMENT) {
+         newStock += quantity;
       }
+
+      if (newStock < 0) {
+        throw new BadRequestException('Resulting stock cannot be negative');
+      }
+
+      const log = await tx.inventoryLog.create({
+        data: {
+          productId,
+          type,
+          quantity,
+          notes: data.notes || null,
+        },
+      });
       
       await tx.product.update({
         where: { id: product.id },

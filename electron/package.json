@@ -1,16 +1,54 @@
 {
   "name": "al-rajput-iron-store-pos",
   "version": "1.0.0",
+  "productName": "Al-Rajput Iron Store POS",
   "description": "Desktop Application for Al-Rajput Iron Store",
+  "author": "Al-Rajput Iron Store",
   "main": "dist/main.js",
   "scripts": {
     "start": "electron .",
-    "build": "tsc && electron-builder",
+    "build:renderer": "npm --prefix ../frontend run build && node scripts/prepare-renderer.cjs",
+    "build:backend": "npm --prefix ../backend run build && node scripts/prepare-backend.cjs",
+    "build": "npm run build:renderer && npm run build:backend && node scripts/prepare-splash.cjs && tsc && electron-builder",
     "watch": "tsc -w"
+  },
+  "build": {
+    "appId": "com.alrajput.ironstore.pos",
+    "directories": {
+      "output": "release"
+    },
+    "artifactName": "Al-Rajput-Iron-Store-POS-${version}-${os}-${arch}.${ext}",
+    "files": [
+      "dist/**/*",
+      "renderer/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "backend",
+        "to": "backend",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico",
+      "createDesktopShortcut": true,
+      "shortcutName": "Al-Rajput POS"
+    }
   },
   "devDependencies": {
     "electron": "^29.1.5",
     "electron-builder": "^24.13.3",
+    "png-to-ico": "^3.0.1",
     "typescript": "^5.4.5"
   }
 }

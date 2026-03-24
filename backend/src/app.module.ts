@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { APP_INTERCEPTOR } from '@nestjs/core';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { PrismaModule } from './prisma/prisma.module';
@@ -15,10 +16,18 @@ import { DeliveriesModule } from './modules/deliveries/deliveries.module';
 import { ReportsModule } from './modules/reports/reports.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { SettingsModule } from './modules/settings/settings.module';
+import { ReturnsModule } from './modules/returns/returns.module';
+import { IdempotencyInterceptor } from './common/idempotency.interceptor';
 
 @Module({
-  imports: [PrismaModule, AuthModule, UsersModule, ProductsModule, InventoryModule, SalesModule, SuppliersModule, CustomersModule, PurchasesModule, ExpensesModule, DeliveriesModule, ReportsModule, DashboardModule, SettingsModule],
+  imports: [PrismaModule, AuthModule, UsersModule, ProductsModule, InventoryModule, SalesModule, SuppliersModule, CustomersModule, PurchasesModule, ExpensesModule, DeliveriesModule, ReportsModule, DashboardModule, SettingsModule, ReturnsModule],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [
+    AppService,
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: IdempotencyInterceptor,
+    },
+  ],
 })
 export class AppModule {}

@@ -5,8 +5,21 @@ node_modules/
 # Build output
 dist/
 **/dist/
+backend/dist/
+frontend/dist/
 dist-ssr/
 **/dist-ssr/
+
+# Electron build and release
+electron/dist/
+electron/release/
+electron/release*/
+electron/out/
+electron/renderer/
+electron/backend/
+electron/app-update.yml
+out/
+**/out/
 
 # Logs
 logs/

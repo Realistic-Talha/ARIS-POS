@@ -1,4 +1,3 @@
-import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
@@ -21,8 +20,15 @@ if (cachedAppearance?.primaryColor || cachedAppearance?.fontSize || typeof cache
 
 bootstrapLanguage();
 
+const deviceMemory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+const isLowPerformanceDevice =
+  navigator.hardwareConcurrency <= 4 ||
+  (typeof deviceMemory === 'number' && deviceMemory <= 4);
+
+if (isLowPerformanceDevice) {
+  document.documentElement.classList.add('low-performance');
+}
+
 createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
+  <App />,
 )

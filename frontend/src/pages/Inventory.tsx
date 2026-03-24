@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   Search, AlertTriangle, Plus, RefreshCw, Package, TrendingDown, ArrowUp, ArrowDown, Wrench, Download
 } from 'lucide-react';
-import { exportToCSV } from '@/lib/export';
+import { exportRecordsToPDF, exportToCSV } from '@/lib/export';
 import { api, toNumber } from '@/lib/api';
 
 interface InventoryItem {
@@ -36,6 +36,8 @@ function getStockInfo(current: number, min: number) {
 export default function Inventory() {
   const [inventoryItems, setInventoryItems] = useState<InventoryItem[]>([]);
   const [stockLogs, setStockLogs] = useState<StockLog[]>([]);
+  const [visibleItems, setVisibleItems] = useState(20);
+  const [visibleLogs, setVisibleLogs] = useState(20);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('All');
   const [showAdjust, setShowAdjust] = useState(false);
@@ -61,6 +63,7 @@ export default function Inventory() {
         value: toNumber(item.value),
       })),
     );
+    setVisibleItems(20);
 
     if (!adjustProductId && Array.isArray(itemsResponse.data) && itemsResponse.data.length > 0) {
       setAdjustProductId((itemsResponse.data[0] as any).id);
@@ -82,6 +85,7 @@ export default function Inventory() {
         }),
       })),
     );
+    setVisibleLogs(20);
   };
 
   useEffect(() => {
@@ -128,6 +132,21 @@ export default function Inventory() {
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => exportRecordsToPDF('Inventory Register', inventoryItems.map((i) => ({
+                id: i.id,
+                name: i.name,
+                category: i.category,
+                currentStock: i.currentStock,
+                minStock: i.minStock,
+                unit: i.unit,
+                value: i.value,
+              })), 'inventory_register')}
+              className="hero-chip text-foreground hover:border-primary/35 hover:text-primary transition-colors"
+            >
+              <Download className="w-4 h-4" />
+              Export PDF
+            </button>
             <button
               onClick={() => exportToCSV('inventory', inventoryItems.map((i) => ({
                 ID: i.id, Name: i.name, Category: i.category,
@@ -229,7 +248,7 @@ export default function Inventory() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filtered.map((item, i) => {
+                  {filtered.slice(0, visibleItems).map((item, i) => {
                     const info = getStockInfo(item.currentStock, item.minStock);
                     return (
                       <motion.tr
@@ -264,6 +283,28 @@ export default function Inventory() {
                 </tbody>
               </table>
             </div>
+            {filtered.length > 20 && (
+              <div className="px-4 py-3 border-t border-border bg-muted/10 flex items-center justify-center gap-2">
+                {visibleItems < filtered.length && (
+                  <button
+                    type="button"
+                    onClick={() => setVisibleItems((prev) => prev + 20)}
+                    className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-border bg-card hover:border-primary/40 hover:text-primary transition-all"
+                  >
+                    Show more ({Math.min(20, filtered.length - visibleItems)} more)
+                  </button>
+                )}
+                {visibleItems > 20 && (
+                  <button
+                    type="button"
+                    onClick={() => setVisibleItems(20)}
+                    className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-border bg-card hover:border-primary/40 hover:text-primary transition-all"
+                  >
+                    Show less
+                  </button>
+                )}
+              </div>
+            )}
           </motion.div>
         </div>
 
@@ -279,7 +320,7 @@ export default function Inventory() {
             <span className="hero-chip py-1">{stockLogs.length} entries</span>
           </div>
           <div className="space-y-3">
-            {stockLogs.map((log, i) => (
+            {stockLogs.slice(0, visibleLogs).map((log, i) => (
               <motion.div
                 key={log.id}
                 className="flex items-start gap-3 rounded-2xl border border-border/55 bg-background/50 p-3"
@@ -304,6 +345,28 @@ export default function Inventory() {
             ))}
             {stockLogs.length === 0 && <div className="empty-state text-xs text-muted-foreground">No stock movement logs available.</div>}
           </div>
+          {stockLogs.length > 20 && (
+            <div className="mt-3 flex items-center justify-center gap-2">
+              {visibleLogs < stockLogs.length && (
+                <button
+                  type="button"
+                  onClick={() => setVisibleLogs((prev) => prev + 20)}
+                  className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-border bg-card hover:border-primary/40 hover:text-primary transition-all"
+                >
+                  Show more ({Math.min(20, stockLogs.length - visibleLogs)} more)
+                </button>
+              )}
+              {visibleLogs > 20 && (
+                <button
+                  type="button"
+                  onClick={() => setVisibleLogs(20)}
+                  className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-border bg-card hover:border-primary/40 hover:text-primary transition-all"
+                >
+                  Show less
+                </button>
+              )}
+            </div>
+          )}
         </motion.div>
       </div>
 

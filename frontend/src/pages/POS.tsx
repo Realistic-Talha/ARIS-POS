@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { printInvoice, downloadInvoicePDF } from '@/lib/export';
-import { api, toNumber } from '@/lib/api';
+import { createInvoiceNumber, downloadInvoicePDF, downloadThermalReceiptPDF, printInvoiceDocument } from '@/lib/export';
+import { api, isQueuedResponse, toNumber } from '@/lib/api';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Search,
@@ -36,6 +36,7 @@ const ALL_CATEGORY = '__all__';
 interface AppCustomer {
   id: string;
   name: string;
+  phone?: string;
 }
 
 const unitTypeToLabel: Record<string, string> = {
@@ -71,7 +72,7 @@ export default function POS() {
   const [customers, setCustomers] = useState<AppCustomer[]>([]);
   const [selectedCustomerId, setSelectedCustomerId] = useState('walk-in');
   const [walkInName, setWalkInName] = useState('');
-  const invoiceRef = useRef(`INV-${Date.now().toString().slice(-6)}`);
+  const invoiceRef = useRef(createInvoiceNumber());
 
   useEffect(() => {
     const loadProductsAndCustomers = async () => {
@@ -93,6 +94,7 @@ export default function POS() {
       const mappedCustomers = (customersResponse.data as any[]).map((customer) => ({
         id: customer.id,
         name: customer.name,
+        phone: customer.phone ?? '',
       }));
       setCustomers(mappedCustomers);
     };
@@ -108,6 +110,7 @@ export default function POS() {
   );
 
   const resolvedCustomerName = selectedCustomer?.name ?? (walkInName.trim() || 'Walk-in Customer');
+  const resolvedCustomerPhone = selectedCustomer?.phone || '-';
 
   const categories = useMemo(
     () => [
@@ -153,8 +156,8 @@ export default function POS() {
   };
 
   const subtotal = cart.reduce((sum, item) => sum + item.price * item.qty, 0);
-  const discountAmount = (subtotal * discount) / 100;
-  const total = subtotal - discountAmount;
+  const discountAmount = Math.min(subtotal, Math.max(0, discount));
+  const total = Math.max(0, subtotal - discountAmount);
 
   const invoiceNum = invoiceRef.current;
   const invoiceDate = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
@@ -175,53 +178,13 @@ export default function POS() {
   };
 
   const handlePrintInvoice = () => {
-    const itemRows = cart.map((item) =>
-      `<tr>
-        <td>${item.name}</td>
-        <td style="text-align:center">${item.qty}</td>
-        <td style="text-align:center">${item.unit}</td>
-        <td style="text-align:right">Rs. ${item.price.toLocaleString()}</td>
-        <td style="text-align:right">Rs. ${(item.price * item.qty).toLocaleString()}</td>
-      </tr>`
-    ).join('');
-
-    const html = `
-      <div class="header">
-        <div class="logo">
-          <h1>Al-Rajput Iron Store</h1>
-          <p>Main Bazar, Near Faisal Town, Lahore, Punjab</p>
-          <p>Ph: 0300-0000000 | NTN: 1234567-8</p>
-        </div>
-        <div class="invoice-info">
-          <div class="inv-num">${invoiceNum}</div>
-          <p>Date: ${invoiceDate}</p>
-          <p>Payment: <strong>${paymentMethod}</strong></p>
-        </div>
-      </div>
-      <div class="bill-to">
-        <h4>Billed To</h4>
-        <p>${resolvedCustomerName}</p>
-      </div>
-      <table>
-        <thead><tr><th>Item</th><th style="text-align:center">Qty</th><th style="text-align:center">Unit</th><th style="text-align:right">Rate</th><th style="text-align:right">Amount</th></tr></thead>
-        <tbody>${itemRows}</tbody>
-      </table>
-      <div class="totals">
-        <div class="totals-row"><span>Subtotal</span><span>Rs. ${subtotal.toLocaleString()}</span></div>
-        ${discount > 0 ? `<div class="totals-row" style="color:#16a34a"><span>Discount (${discount}%)</span><span>- Rs. ${discountAmount.toLocaleString()}</span></div>` : ''}
-        <div class="totals-row total"><span>Total</span><span>Rs. ${total.toLocaleString()}</span></div>
-      </div>
-      <div class="footer">Thank you for your business! Returns accepted within 7 days.</div>
-    `;
-    printInvoice(html);
-  };
-
-  const handleDownloadInvoice = () => {
     if (!cart.length) return;
-    downloadInvoicePDF({
+
+    const invoicePayload = {
       invoiceNum,
       invoiceDate,
       customerName: resolvedCustomerName,
+      customerPhone: resolvedCustomerPhone,
       paymentMethod,
       subtotal,
       discount,
@@ -229,6 +192,58 @@ export default function POS() {
       total,
       items: cart.map((item) => ({
         name: item.name,
+        sku: item.id,
+        qty: item.qty,
+        unit: item.unit,
+        rate: item.price,
+        amount: item.price * item.qty,
+      })),
+    };
+
+    printInvoiceDocument(invoicePayload);
+  };
+
+  const handleDownloadInvoice = () => {
+    if (!cart.length) return;
+    const invoicePayload = {
+      invoiceNum,
+      invoiceDate,
+      customerName: resolvedCustomerName,
+      customerPhone: resolvedCustomerPhone,
+      paymentMethod,
+      subtotal,
+      discount,
+      discountAmount,
+      total,
+      items: cart.map((item) => ({
+        name: item.name,
+        sku: item.id,
+        qty: item.qty,
+        unit: item.unit,
+        rate: item.price,
+        amount: item.price * item.qty,
+      })),
+    };
+
+    downloadInvoicePDF(invoicePayload);
+  };
+
+  const handleDownloadReceipt = () => {
+    if (!cart.length) return;
+
+    downloadThermalReceiptPDF({
+      invoiceNum,
+      invoiceDate,
+      customerName: resolvedCustomerName,
+      customerPhone: resolvedCustomerPhone,
+      paymentMethod,
+      subtotal,
+      discount,
+      discountAmount,
+      total,
+      items: cart.map((item) => ({
+        name: item.name,
+        sku: item.id,
         qty: item.qty,
         unit: item.unit,
         rate: item.price,
@@ -244,7 +259,7 @@ export default function POS() {
     setIsSubmitting(true);
 
     try {
-      await api.post('/sales', {
+      const response = await api.post('/sales', {
         customerId: selectedCustomer?.id,
         customerName: resolvedCustomerName,
         subtotal,
@@ -261,6 +276,12 @@ export default function POS() {
         })),
       });
 
+      if (isQueuedResponse(response)) {
+        setCheckoutError('Sale queued offline. It will sync automatically when connection is restored.');
+        setShowCheckout(false);
+        return;
+      }
+
       handleDownloadInvoice();
       setCheckoutSuccess(true);
 
@@ -271,7 +292,7 @@ export default function POS() {
         setWalkInName('');
         setShowCheckout(false);
         setCheckoutSuccess(false);
-        invoiceRef.current = `INV-${Date.now().toString().slice(-6)}`;
+        invoiceRef.current = createInvoiceNumber();
       }, 2000);
       const refreshed = await api.get('/products');
       setProducts(
@@ -292,9 +313,9 @@ export default function POS() {
   };
 
   return (
-    <div className="flex h-[calc(100vh-88px)] gap-4 overflow-hidden">
+    <div className="flex h-[calc(100vh-88px)] flex-col gap-4 overflow-hidden xl:flex-row">
       {/* Left: Products */}
-      <div className="flex-1 flex flex-col min-w-0 gap-3">
+      <div className="flex min-w-0 flex-1 flex-col gap-3">
         {/* Header */}
         <div className="page-hero px-4 py-3 lg:px-5">
           <div className="relative space-y-3">
@@ -403,9 +424,9 @@ export default function POS() {
       </div>
 
       {/* Right: Cart */}
-      <div className="surface-panel w-[348px] shrink-0 flex flex-col overflow-hidden rounded-[28px]">
+      <div className="surface-panel flex h-[78vh] min-h-[420px] w-full shrink-0 flex-col overflow-hidden rounded-[28px] xl:h-full xl:min-h-0 xl:w-[368px]">
         {/* Cart Header */}
-        <div className="flex items-center justify-between border-b border-border/60 bg-background/55 px-4 py-4">
+        <div className="shrink-0 flex items-center justify-between border-b border-border/60 bg-background/55 px-4 py-3.5">
           <div className="flex items-center gap-2">
             <ShoppingCart className="w-4 h-4 text-foreground" />
             <span className="text-sm font-bold">Current Order</span>
@@ -425,103 +446,111 @@ export default function POS() {
           )}
         </div>
 
-        {/* Customer */}
-        <div className="border-b border-border/50 px-4 py-3">
-          <div className="space-y-2">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-              Customer
-            </p>
-            <div className="flex items-center gap-2">
-              <User className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-              <select
-                value={selectedCustomerId}
-                onChange={(e) => setSelectedCustomerId(e.target.value)}
-                className="flex-1 rounded-xl border border-border/70 bg-background/85 px-3 py-2 text-xs font-medium text-foreground shadow-sm outline-none transition-colors focus:ring-2 focus:ring-primary/40 dark:bg-background/70"
-              >
-                <option value="walk-in">Walk-in Customer</option>
-                {customers.map((customer) => (
-                  <option key={customer.id} value={customer.id}>
-                    {customer.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            {selectedCustomerId === 'walk-in' && (
+        <div className="flex-1 overflow-y-auto">
+          {/* Customer */}
+          <div className="border-b border-border/50 px-4 py-2.5">
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                Customer
+              </p>
               <div className="flex items-center gap-2">
                 <User className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-                <input
-                  type="text"
-                  value={walkInName}
-                  onChange={(e) => setWalkInName(e.target.value)}
-                  placeholder="Customer name (optional)"
-                  className="flex-1 rounded-xl border border-border/70 bg-background/85 px-3 py-2 text-xs font-medium text-foreground shadow-sm outline-none transition-colors placeholder:text-muted-foreground/70 focus:ring-2 focus:ring-primary/40 dark:bg-background/70"
-                />
+                <select
+                  value={selectedCustomerId}
+                  onChange={(e) => setSelectedCustomerId(e.target.value)}
+                  className="flex-1 rounded-xl border border-border/70 bg-background/85 px-3 py-2 text-xs font-medium text-foreground shadow-sm outline-none transition-colors focus:ring-2 focus:ring-primary/40 dark:bg-background/70"
+                >
+                  <option value="walk-in">Walk-in Customer</option>
+                  {customers.map((customer) => (
+                    <option key={customer.id} value={customer.id}>
+                      {customer.name}
+                    </option>
+                  ))}
+                </select>
               </div>
-            )}
+              {selectedCustomerId === 'walk-in' && (
+                <div className="flex items-center gap-2">
+                  <User className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                  <input
+                    type="text"
+                    value={walkInName}
+                    onChange={(e) => setWalkInName(e.target.value)}
+                    placeholder="Customer name (optional)"
+                    className="flex-1 rounded-xl border border-border/70 bg-background/85 px-3 py-2 text-xs font-medium text-foreground shadow-sm outline-none transition-colors placeholder:text-muted-foreground/70 focus:ring-2 focus:ring-primary/40 dark:bg-background/70"
+                  />
+                </div>
+              )}
+            </div>
           </div>
-        </div>
 
-        {/* Cart Items */}
-        <div className="flex-1 overflow-y-auto">
-          <AnimatePresence>
-            {cart.length === 0 ? (
-              <motion.div
-                className="flex flex-col items-center justify-center h-full py-12 text-center px-6"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-              >
-                <ShoppingCart className="w-12 h-12 text-muted-foreground/20 mb-3" />
-                <p className="text-sm font-medium text-muted-foreground">Cart is empty</p>
-                <p className="text-xs text-muted-foreground/60 mt-1">Click products to add them</p>
-              </motion.div>
-            ) : (
-                <div className="space-y-2.5 p-3">
-                {cart.map((item) => (
+          {/* Cart Items */}
+          <div className="border-b border-border/50 px-4 py-3">
+            <div className="mb-2 flex items-center justify-between">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Items</p>
+              <span className="text-[11px] text-muted-foreground">{cart.length} in cart</span>
+            </div>
+            <div className="max-h-[220px] min-h-[160px] overflow-y-auto rounded-2xl border border-border/55 bg-background/35 p-2 pr-1 xl:max-h-[280px]">
+              <AnimatePresence>
+                {cart.length === 0 ? (
                   <motion.div
-                    key={item.id}
-                    className="flex items-center gap-2 rounded-2xl border border-border/55 bg-background/55 p-3 transition-colors hover:bg-background/80"
-                    initial={{ opacity: 0, x: 20 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: -20, height: 0 }}
-                    layout
+                    className="flex h-full flex-col items-center justify-center px-6 py-8 text-center"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
                   >
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs font-semibold text-foreground truncate">{item.name}</p>
-                      <p className="text-[10px] text-primary font-medium mt-0.5">
-                        Rs. {(item.price * item.qty).toLocaleString()}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        onClick={() => updateQty(item.id, -1)}
-                        className="w-6 h-6 rounded-full border border-border flex items-center justify-center hover:bg-muted transition-colors"
-                      >
-                        <Minus className="w-2.5 h-2.5" />
-                      </button>
-                      <span className="text-xs font-bold w-5 text-center">{item.qty}</span>
-                      <button
-                        onClick={() => updateQty(item.id, 1)}
-                        className="w-6 h-6 rounded-full border border-border flex items-center justify-center hover:bg-muted transition-colors"
-                      >
-                        <Plus className="w-2.5 h-2.5" />
-                      </button>
-                      <button
-                        onClick={() => removeFromCart(item.id)}
-                        className="w-6 h-6 rounded-full flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors ml-1"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
-                    </div>
+                    <ShoppingCart className="mb-3 w-10 h-10 text-muted-foreground/20" />
+                    <p className="text-sm font-medium text-muted-foreground">Cart is empty</p>
+                    <p className="mt-1 text-xs text-muted-foreground/60">Click products to add them</p>
                   </motion.div>
-                ))}
-              </div>
-            )}
-          </AnimatePresence>
-        </div>
+                ) : (
+                  <div className="space-y-2">
+                    {cart.map((item) => (
+                      <motion.div
+                        key={item.id}
+                        className="flex items-center gap-2 rounded-2xl border border-border/55 bg-background/80 px-3 py-2.5 transition-colors hover:bg-background"
+                        initial={{ opacity: 0, x: 20 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        exit={{ opacity: 0, x: -20, height: 0 }}
+                        layout
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[13px] font-semibold text-foreground">{item.name}</p>
+                          <div className="mt-0.5 flex items-center justify-between gap-2 text-[11px]">
+                            <span className="text-muted-foreground">Rs. {item.price.toLocaleString()} x {item.qty}</span>
+                            <span className="font-semibold text-primary">Rs. {(item.price * item.qty).toLocaleString()}</span>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            onClick={() => updateQty(item.id, -1)}
+                            className="flex h-7 w-7 items-center justify-center rounded-full border border-border hover:bg-muted transition-colors"
+                          >
+                            <Minus className="w-3 h-3" />
+                          </button>
+                          <span className="w-6 text-center text-xs font-bold">{item.qty}</span>
+                          <button
+                            onClick={() => updateQty(item.id, 1)}
+                            className="flex h-7 w-7 items-center justify-center rounded-full border border-border hover:bg-muted transition-colors"
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
+                          <button
+                            onClick={() => removeFromCart(item.id)}
+                            className="ml-1 flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </motion.div>
+                    ))}
+                  </div>
+                )}
+              </AnimatePresence>
+            </div>
+          </div>
 
-        {/* Summary & Checkout */}
-        {cart.length > 0 && (
-          <div className="border-t border-border p-4 space-y-3">
+          {/* Summary & Checkout */}
+          {cart.length > 0 && (
+            <div className="border-t border-border p-4 space-y-3">
             {/* Payment Method */}
             <div className="grid grid-cols-3 gap-2">
               <button
@@ -560,20 +589,35 @@ export default function POS() {
             </div>
 
             {/* Discount */}
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground">Discount %</span>
-              <div className="flex items-center gap-1 ml-auto">
-                {[0, 5, 10, 15].map((d) => (
+            <div className="rounded-2xl border border-border/55 bg-background/55 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-muted-foreground">Discount (PKR)</span>
+                <span className="text-xs font-semibold text-foreground">Rs. {discountAmount.toLocaleString()}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-medium text-muted-foreground">Rs.</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={subtotal}
+                  value={discount}
+                  onChange={(e) => setDiscount(Number(e.target.value) || 0)}
+                  placeholder="0"
+                  className="flex-1 rounded-xl border border-border/70 bg-background/85 px-3 py-2 text-sm font-semibold text-foreground shadow-sm outline-none transition-colors focus:ring-2 focus:ring-primary/40 dark:bg-background/70"
+                />
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {[0, 500, 1000, 2000].map((d) => (
                   <button
                     key={d}
                     onClick={() => setDiscount(d)}
-                    className={`w-8 h-7 text-xs font-semibold rounded-md border transition-all ${
+                    className={`rounded-lg px-2.5 py-1.5 text-[11px] font-semibold border transition-all ${
                       discount === d
                         ? 'bg-primary text-primary-foreground border-primary'
                         : 'bg-card text-muted-foreground border-border hover:border-primary/40'
                     }`}
                   >
-                    {d}%
+                    Rs. {d.toLocaleString()}
                   </button>
                 ))}
               </div>
@@ -587,7 +631,7 @@ export default function POS() {
               </div>
               {discount > 0 && (
                 <div className="flex justify-between text-xs text-green-400">
-                  <span>Discount ({discount}%)</span>
+                  <span>Discount</span>
                   <span>- Rs. {discountAmount.toLocaleString()}</span>
                 </div>
               )}
@@ -608,8 +652,9 @@ export default function POS() {
               Charge Rs. {total.toLocaleString()}
               <ChevronRight className="w-4 h-4" />
             </motion.button>
-          </div>
-        )}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Checkout Modal */}
@@ -678,6 +723,12 @@ export default function POS() {
                         <span className="text-sm text-muted-foreground">Total Amount</span>
                         <span className="text-xl font-black text-primary">Rs. {total.toLocaleString()}</span>
                       </div>
+                      {discountAmount > 0 && (
+                        <div className="flex justify-between items-center px-1 text-xs">
+                          <span className="text-muted-foreground">Discount Applied</span>
+                          <span className="font-semibold text-green-600 dark:text-green-400">Rs. {discountAmount.toLocaleString()}</span>
+                        </div>
+                      )}
                       <div className="flex justify-between items-center px-1 text-xs">
                         <span className="text-muted-foreground">Payment Method</span>
                         <span className={`font-semibold ${paymentMethod === 'Credit' ? 'text-orange-400' : 'text-green-400'}`}>
@@ -706,13 +757,20 @@ export default function POS() {
                     {checkoutError && (
                       <div className="px-4 pb-2 text-xs text-red-400">{checkoutError}</div>
                     )}
-                    <div className="grid w-full grid-cols-2 border-t border-border/60">
+                    <div className="grid w-full grid-cols-3 border-t border-border/60">
                       <button
                         onClick={handleDownloadInvoice}
                         className="py-2.5 text-xs text-primary font-semibold hover:bg-primary/10 flex items-center justify-center gap-1.5 transition-colors"
                       >
                         <CreditCard className="w-3.5 h-3.5" />
                         Download PDF
+                      </button>
+                      <button
+                        onClick={handleDownloadReceipt}
+                        className="py-2.5 text-xs text-primary font-semibold hover:bg-primary/10 flex items-center justify-center gap-1.5 border-l border-border transition-colors"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        Thermal
                       </button>
                       <button
                         onClick={handlePrintInvoice}

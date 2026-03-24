@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Plus, Search, Edit2, Trash2, X, ChevronUp, ChevronDown, Package, Download } from 'lucide-react';
-import { exportToCSV } from '@/lib/export';
+import { Plus, Search, Edit2, X, ChevronUp, ChevronDown, Package, Download } from 'lucide-react';
+import { exportRecordsToPDF, exportToCSV } from '@/lib/export';
 import { api, toNumber } from '@/lib/api';
 
 const ALL_CATEGORY = '__all__';
+const PRODUCTS_PAGE_SIZE = 20;
 
 type UnitType = 'Bag' | 'Ton' | 'Pcs' | 'Cu.Ft' | 'Box' | 'Meter' | 'Kg';
 
@@ -18,6 +19,7 @@ interface Product {
   stock: number;
   minStock: number;
   supplier: string;
+  isActive: boolean;
 }
 
 const unitTypeToLabel: Record<string, UnitType> = {
@@ -38,6 +40,7 @@ function getStockStatus(stock: number, minStock: number): { label: string; class
 
 export default function Products() {
   const [products, setProducts] = useState<Product[]>([]);
+  const [visibleProducts, setVisibleProducts] = useState(PRODUCTS_PAGE_SIZE);
   const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState(ALL_CATEGORY);
@@ -45,6 +48,7 @@ export default function Products() {
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [showModal, setShowModal] = useState(false);
   const [editProduct, setEditProduct] = useState<Product | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
   const [form, setForm] = useState<Omit<Product, 'id'>>({
     name: '',
     category: 'General',
@@ -54,6 +58,7 @@ export default function Products() {
     stock: 0,
     minStock: 0,
     supplier: '',
+    isActive: true,
   });
 
   const loadProducts = async () => {
@@ -70,6 +75,7 @@ export default function Products() {
         stock: toNumber(product.currentStock),
         minStock: toNumber(product.minStockLevel),
         supplier: product.supplier?.name ?? '',
+        isActive: product.isActive,
       }));
       setProducts(mapped);
     } finally {
@@ -80,6 +86,10 @@ export default function Products() {
   useEffect(() => {
     loadProducts().catch(() => undefined);
   }, []);
+
+  useEffect(() => {
+    setVisibleProducts(PRODUCTS_PAGE_SIZE);
+  }, [search, categoryFilter, sortField, sortDir, products.length]);
 
   const categoryOptions = useMemo(
     () => [
@@ -113,6 +123,7 @@ export default function Products() {
       stock: 0,
       minStock: 0,
       supplier: '',
+      isActive: true,
     });
     setShowModal(true);
   };
@@ -128,6 +139,7 @@ export default function Products() {
       stock: product.stock,
       minStock: product.minStock,
       supplier: product.supplier,
+      isActive: product.isActive,
     });
     setShowModal(true);
   };
@@ -142,6 +154,7 @@ export default function Products() {
       stock: form.stock,
       minStock: form.minStock,
       supplierName: form.supplier,
+      isActive: form.isActive,
     };
 
     if (editProduct) {
@@ -161,10 +174,11 @@ export default function Products() {
 
   const filtered = products
     .filter((p) => {
+      const matchesActive = showArchived || p.isActive;
       const matchesCat = categoryFilter === ALL_CATEGORY || p.category === categoryFilter;
       const matchesSearch = p.name.toLowerCase().includes(search.toLowerCase()) ||
         p.id.toLowerCase().includes(search.toLowerCase());
-      return matchesCat && matchesSearch;
+      return matchesActive && matchesCat && matchesSearch;
     })
     .sort((a, b) => {
       const av = a[sortField];
@@ -195,6 +209,23 @@ export default function Products() {
           <p className="text-sm text-muted-foreground mt-0.5">{products.length} products in inventory</p>
         </div>
         <div className="flex items-center gap-2">
+          <button
+            onClick={() => exportRecordsToPDF('Products Catalog', products.map((p) => ({
+              id: p.id,
+              name: p.name,
+              category: p.category,
+              unit: p.unit,
+              costPrice: p.costPrice,
+              sellingPrice: p.sellingPrice,
+              stock: p.stock,
+              minStock: p.minStock,
+              supplier: p.supplier,
+            })), 'products_catalog')}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-lg border border-border bg-card text-sm font-semibold hover:border-primary/40 hover:text-primary transition-all"
+          >
+            <Download className="w-4 h-4" />
+            Export PDF
+          </button>
           <button
             onClick={() => exportToCSV('products', products.map((p) => ({
               ID: p.id, Name: p.name, Category: p.category, Unit: p.unit,
@@ -229,6 +260,16 @@ export default function Products() {
             className="w-full pl-9 pr-4 py-2 text-sm rounded-lg border border-border bg-card text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
           />
         </div>
+        <button
+          onClick={() => setShowArchived(!showArchived)}
+          className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
+            showArchived
+              ? 'bg-muted text-foreground border-border'
+              : 'bg-card text-muted-foreground border-border hover:border-primary/40'
+          }`}
+        >
+          {showArchived ? 'Showing All' : 'Show Archived'}
+        </button>
         <div className="flex gap-1.5 flex-wrap">
           {categoryOptions.map((cat) => (
             <button
@@ -282,7 +323,7 @@ export default function Products() {
             </thead>
             <tbody>
               <AnimatePresence>
-                {filtered.map((product, i) => {
+                {filtered.slice(0, visibleProducts).map((product, i) => {
                   const status = getStockStatus(product.stock, product.minStock);
                   return (
                     <motion.tr
@@ -313,15 +354,6 @@ export default function Products() {
                           >
                             <Edit2 className="w-3.5 h-3.5" />
                           </button>
-                          <button
-                            onClick={async () => {
-                              await api.delete(`/products/${product.id}`);
-                              await loadProducts();
-                            }}
-                            className="p-1.5 rounded-md hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
                         </div>
                       </td>
                     </motion.tr>
@@ -330,6 +362,28 @@ export default function Products() {
               </AnimatePresence>
             </tbody>
           </table>
+          {filtered.length > PRODUCTS_PAGE_SIZE && (
+            <div className="px-4 py-3 border-t border-border bg-muted/10 flex items-center justify-center gap-2">
+              {visibleProducts < filtered.length && (
+                <button
+                  type="button"
+                  onClick={() => setVisibleProducts((prev) => prev + PRODUCTS_PAGE_SIZE)}
+                  className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-border bg-card hover:border-primary/40 hover:text-primary transition-all"
+                >
+                  Show more ({Math.min(PRODUCTS_PAGE_SIZE, filtered.length - visibleProducts)} more)
+                </button>
+              )}
+              {visibleProducts > PRODUCTS_PAGE_SIZE && (
+                <button
+                  type="button"
+                  onClick={() => setVisibleProducts(PRODUCTS_PAGE_SIZE)}
+                  className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-border bg-card hover:border-primary/40 hover:text-primary transition-all"
+                >
+                  Show less
+                </button>
+              )}
+            </div>
+          )}
           {!isLoading && filtered.length === 0 && (
             <div className="flex flex-col items-center justify-center py-12 text-center">
               <Package className="w-10 h-10 text-muted-foreground/20 mb-3" />
@@ -385,6 +439,17 @@ export default function Products() {
                     />
                   </div>
                 ))}
+                <div className="col-span-2">
+                  <label className="flex items-center gap-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={form.isActive}
+                      onChange={(e) => setForm((prev) => ({ ...prev, isActive: e.target.checked }))}
+                      className="w-4 h-4 rounded border border-border bg-background text-primary focus:ring-primary/50"
+                    />
+                    <span className="text-sm font-semibold text-foreground">Product is Active</span>
+                  </label>
+                </div>
               </div>
               <div className="p-5 border-t border-border flex gap-3 justify-end">
                 <button

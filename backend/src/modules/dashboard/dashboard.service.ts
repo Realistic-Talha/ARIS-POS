@@ -4,8 +4,13 @@ import { PrismaService } from '../../prisma/prisma.service';
 @Injectable()
 export class DashboardService {
 	constructor(private readonly prisma: PrismaService) {}
+	private overviewCache: { expiresAt: number; value: any } | null = null;
 
 	async getOverview() {
+		if (this.overviewCache && this.overviewCache.expiresAt > Date.now()) {
+			return this.overviewCache.value;
+		}
+
 		const now = new Date();
 		const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 		const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -22,13 +27,28 @@ export class DashboardService {
 			weeklySales,
 			topProducts,
 		] = await Promise.all([
-			this.prisma.sale.findMany({ where: { date: { gte: startOfToday } } }),
-			this.prisma.sale.findMany({ where: { date: { gte: startOfMonth } } }),
+			this.prisma.sale.findMany({
+				where: { date: { gte: startOfToday } },
+				select: { totalAmount: true, subtotal: true },
+			}),
+			this.prisma.sale.findMany({
+				where: { date: { gte: startOfMonth } },
+				select: { totalAmount: true, subtotal: true },
+			}),
 			this.prisma.product.findMany({ select: { currentStock: true, costPrice: true } }),
 			this.prisma.customer.aggregate({ _sum: { creditBalance: true } }),
-			this.prisma.product.findMany({ include: { category: true } }),
+			this.prisma.product.findMany({
+				select: { id: true, name: true, currentStock: true, minStockLevel: true, unitType: true },
+			}),
 			this.prisma.sale.findMany({
-				include: { customer: true, items: true },
+				select: {
+					id: true,
+					totalAmount: true,
+					paymentMethod: true,
+					date: true,
+					customer: { select: { name: true } },
+					_count: { select: { items: true } },
+				},
 				orderBy: { date: 'desc' },
 				take: 5,
 			}),
@@ -75,7 +95,7 @@ export class DashboardService {
 			.sort((a, b) => Number(a.currentStock) - Number(b.currentStock))
 			.slice(0, 5);
 
-		return {
+		const payload = {
 			stats: {
 				todayRevenue,
 				todayProfit,
@@ -89,7 +109,7 @@ export class DashboardService {
 				amount: Number(sale.totalAmount),
 				paymentMethod: sale.paymentMethod,
 				time: sale.date,
-				items: sale.items.length,
+				items: sale._count.items,
 			})),
 			weeklySales,
 			lowStockItems: lowStockItems.map((item) => ({
@@ -109,5 +129,12 @@ export class DashboardService {
 				};
 			}),
 		};
+
+		this.overviewCache = {
+			expiresAt: Date.now() + 15000,
+			value: payload,
+		};
+
+		return payload;
 	}
 }
