@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Plus, Search, Edit2, X, ChevronUp, ChevronDown, Package, Download } from 'lucide-react';
+import { Plus, Search, Edit2, X, ChevronUp, ChevronDown, Package, Download, Trash2 } from 'lucide-react';
 import { exportRecordsToPDF, exportToCSV } from '@/lib/export';
 import { api, toNumber } from '@/lib/api';
 
@@ -22,6 +22,11 @@ interface Product {
   isActive: boolean;
 }
 
+interface Category {
+  id: string;
+  name: string;
+}
+
 const unitTypeToLabel: Record<string, UnitType> = {
   PIECE: 'Pcs',
   BAG: 'Bag',
@@ -40,6 +45,7 @@ function getStockStatus(stock: number, minStock: number): { label: string; class
 
 export default function Products() {
   const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
   const [visibleProducts, setVisibleProducts] = useState(PRODUCTS_PAGE_SIZE);
   const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -49,6 +55,10 @@ export default function Products() {
   const [showModal, setShowModal] = useState(false);
   const [editProduct, setEditProduct] = useState<Product | null>(null);
   const [showArchived, setShowArchived] = useState(false);
+  const [showCategoryManager, setShowCategoryManager] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [categoryError, setCategoryError] = useState('');
+  const [isCategorySaving, setIsCategorySaving] = useState(false);
   const [form, setForm] = useState<Omit<Product, 'id'>>({
     name: '',
     category: 'General',
@@ -64,8 +74,12 @@ export default function Products() {
   const loadProducts = async () => {
     setIsLoading(true);
     try {
-      const { data } = await api.get('/products');
-      const mapped = (data as any[]).map((product) => ({
+      const [productsResponse, categoriesResponse] = await Promise.all([
+        api.get('/products'),
+        api.get('/categories'),
+      ]);
+
+      const mapped = (productsResponse.data as any[]).map((product) => ({
         id: product.id,
         name: product.name,
         category: product.category?.name ?? 'General',
@@ -78,6 +92,13 @@ export default function Products() {
         isActive: product.isActive,
       }));
       setProducts(mapped);
+
+      const categoryRows = categoriesResponse.data as any[];
+      const mappedCategories = categoryRows.map((category) => ({
+        id: category.id,
+        name: category.name,
+      }));
+      setCategories(mappedCategories);
     } finally {
       setIsLoading(false);
     }
@@ -94,12 +115,12 @@ export default function Products() {
   const categoryOptions = useMemo(
     () => [
       { value: ALL_CATEGORY, label: 'All' },
-      ...Array.from(new Set(products.map((product) => product.category))).map((cat) => ({
-        value: cat,
-        label: cat,
+      ...categories.map((category) => ({
+        value: category.name,
+        label: category.name,
       })),
     ],
-    [products],
+    [categories],
   );
 
   useEffect(() => {
@@ -116,7 +137,7 @@ export default function Products() {
     setEditProduct(null);
     setForm({
       name: '',
-      category: 'General',
+      category: categories[0]?.name ?? 'General',
       unit: 'Pcs',
       costPrice: 0,
       sellingPrice: 0,
@@ -125,6 +146,9 @@ export default function Products() {
       supplier: '',
       isActive: true,
     });
+    setShowCategoryManager(false);
+    setCategoryError('');
+    setNewCategoryName('');
     setShowModal(true);
   };
 
@@ -141,10 +165,58 @@ export default function Products() {
       supplier: product.supplier,
       isActive: product.isActive,
     });
+    setShowCategoryManager(false);
+    setCategoryError('');
+    setNewCategoryName('');
     setShowModal(true);
   };
 
+  const addCategory = async () => {
+    const name = newCategoryName.trim();
+    if (!name) {
+      setCategoryError('Category name is required');
+      return;
+    }
+
+    setIsCategorySaving(true);
+    setCategoryError('');
+    try {
+      const { data } = await api.post('/categories', { name });
+      const created = data as any;
+      const nextCategories = [...categories, { id: created.id, name: created.name }].sort((a, b) =>
+        a.name.localeCompare(b.name),
+      );
+      setCategories(nextCategories);
+      setForm((prev) => ({ ...prev, category: created.name }));
+      setNewCategoryName('');
+    } catch (error: any) {
+      setCategoryError(error?.response?.data?.message ?? 'Failed to create category');
+    } finally {
+      setIsCategorySaving(false);
+    }
+  };
+
+  const removeCategory = async (category: Category) => {
+    setCategoryError('');
+    try {
+      await api.delete(`/categories/${category.id}`);
+      const nextCategories = categories.filter((row) => row.id !== category.id);
+      setCategories(nextCategories);
+
+      if (form.category === category.name) {
+        setForm((prev) => ({ ...prev, category: nextCategories[0]?.name ?? 'General' }));
+      }
+    } catch (error: any) {
+      setCategoryError(error?.response?.data?.message ?? 'Failed to delete category');
+    }
+  };
+
   const saveProduct = async () => {
+    if (!form.category.trim()) {
+      setCategoryError('Please select or create a category first');
+      return;
+    }
+
     const payload = {
       name: form.name,
       categoryName: form.category,
@@ -403,7 +475,7 @@ export default function Products() {
             exit={{ opacity: 0 }}
           >
             <motion.div
-              className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-lg mx-4"
+              className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-lg mx-4 max-h-[90vh] overflow-y-auto"
               initial={{ opacity: 0, scale: 0.9, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.9, y: 20 }}
@@ -417,7 +489,6 @@ export default function Products() {
               <div className="p-5 grid grid-cols-2 gap-4">
                 {[
                   { label: 'Product Name', key: 'name', placeholder: 'e.g. Ambuja Cement' },
-                  { label: 'Category', key: 'category', placeholder: 'e.g. Cement' },
                   { label: 'Unit Type', key: 'unit', placeholder: 'e.g. Bag' },
                   { label: 'Supplier', key: 'supplier', placeholder: 'Supplier name' },
                   { label: 'Cost Price (Rs.)', key: 'costPrice', placeholder: '0', type: 'number' },
@@ -439,6 +510,74 @@ export default function Products() {
                     />
                   </div>
                 ))}
+                <div className="col-span-2">
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="text-xs font-semibold text-muted-foreground">Category</label>
+                    <button
+                      type="button"
+                      onClick={() => setShowCategoryManager((prev) => !prev)}
+                      className="text-xs font-semibold text-primary hover:underline"
+                    >
+                      {showCategoryManager ? 'Hide Manager' : 'Manage Categories'}
+                    </button>
+                  </div>
+                  <select
+                    value={form.category}
+                    onChange={(e) => setForm((prev) => ({ ...prev, category: e.target.value }))}
+                    className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
+                  >
+                    {categories.length === 0 && <option value="General">General</option>}
+                    {categories.length > 0 && !categories.some((category) => category.name === form.category) && (
+                      <option value={form.category}>{form.category}</option>
+                    )}
+                    {categories.map((category) => (
+                      <option key={category.id} value={category.name}>
+                        {category.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {showCategoryManager && (
+                  <div className="col-span-2 rounded-xl border border-border p-3 bg-muted/10 space-y-3">
+                    <div className="flex gap-2">
+                      <input
+                        value={newCategoryName}
+                        onChange={(e) => setNewCategoryName(e.target.value)}
+                        placeholder="New category name"
+                        className="flex-1 px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
+                      />
+                      <button
+                        type="button"
+                        onClick={addCategory}
+                        disabled={isCategorySaving}
+                        className="px-3 py-2 rounded-lg bg-primary text-primary-foreground text-xs font-semibold disabled:opacity-60"
+                      >
+                        {isCategorySaving ? 'Adding...' : 'Add'}
+                      </button>
+                    </div>
+                    {categoryError && <p className="text-xs text-destructive">{categoryError}</p>}
+                    <div className="max-h-32 overflow-auto space-y-1">
+                      {categories.map((category) => (
+                        <div key={category.id} className="flex items-center justify-between text-xs rounded-lg border border-border px-2.5 py-1.5 bg-card">
+                          <span className="font-medium text-foreground">{category.name}</span>
+                          <button
+                            type="button"
+                            onClick={() => removeCategory(category)}
+                            className="p-1 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive"
+                            title="Delete category"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                      {categories.length === 0 && (
+                        <p className="text-xs text-muted-foreground">No categories yet.</p>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 <div className="col-span-2">
                   <label className="flex items-center gap-3 cursor-pointer">
                     <input

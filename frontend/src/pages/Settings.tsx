@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Store, User, Bell, Palette, Shield, Save, Moon, Sun, Languages } from 'lucide-react';
+import { Store, Bell, Palette, Shield, Save, Moon, Sun, Languages } from 'lucide-react';
 import { api } from '@/lib/api';
 import { applyAppearanceSettings, getCachedAppearanceSettings, THEME_CACHE_KEY, type AppearanceSettings } from '@/lib/appearance';
 import { applyLanguage, isUrduEnabled } from '@/lib/language';
 
 const tabs = [
   { id: 'store', label: 'Store Info', icon: Store },
-  { id: 'users', label: 'Users', icon: User },
   { id: 'notifications', label: 'Notifications', icon: Bell },
   { id: 'appearance', label: 'Appearance', icon: Palette },
   { id: 'security', label: 'Security', icon: Shield },
@@ -101,13 +100,6 @@ export default function Settings() {
   const [users, setUsers] = useState<AppUser[]>([]);
   const [isSaving, setIsSaving] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
-  const [showAddUser, setShowAddUser] = useState(false);
-  const [newUser, setNewUser] = useState({
-    name: '',
-    email: '',
-    password: '',
-    role: 'USER' as 'ADMIN' | 'USER',
-  });
   const [passwordForm, setPasswordForm] = useState({
     currentPassword: '',
     newPassword: '',
@@ -184,23 +176,6 @@ export default function Settings() {
       setStatusMessage('Failed to save settings.');
     } finally {
       setIsSaving(false);
-    }
-  };
-
-  const addUser = async () => {
-    if (!newUser.name || !newUser.email || !newUser.password) {
-      setStatusMessage('Please fill name, email and password for new user.');
-      return;
-    }
-
-    try {
-      await api.post('/users', newUser);
-      setShowAddUser(false);
-      setNewUser({ name: '', email: '', password: '', role: 'USER' });
-      await loadData();
-      setStatusMessage('User created successfully.');
-    } catch {
-      setStatusMessage('Failed to create user.');
     }
   };
 
@@ -302,35 +277,6 @@ export default function Settings() {
                 <button onClick={saveSettings} disabled={isSaving} className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-primary text-primary-foreground text-sm font-bold shadow-lg shadow-primary/25 hover:brightness-110 transition-all disabled:opacity-70">
                   <Save className="w-4 h-4" />Save Changes
                 </button>
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'users' && (
-            <div className="p-6 space-y-5">
-              <div className="flex items-center justify-between">
-                <h2 className="font-bold text-base">User Management</h2>
-                <button onClick={() => setShowAddUser(true)} className="flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-semibold shadow-lg shadow-primary/20">
-                  + Add User
-                </button>
-              </div>
-              <div className="space-y-3">
-                {users.map((user) => (
-                  <div key={user.id} className="flex items-center justify-between p-4 rounded-xl border border-border bg-muted/20 hover:bg-muted/30 transition-colors">
-                    <div className="flex items-center gap-3">
-                      <div className="w-9 h-9 rounded-full bg-gradient-to-br from-primary to-accent flex items-center justify-center text-white text-sm font-bold">{user.name.charAt(0)}</div>
-                      <div>
-                        <p className="text-sm font-semibold text-foreground">{user.name}</p>
-                        <p className="text-xs text-muted-foreground">{user.email}</p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <span className={`text-xs font-semibold px-2 py-0.5 rounded-full border ${user.role === 'ADMIN' ? 'status-info' : 'status-neutral'}`}>{user.role}</span>
-                      <span className="text-xs font-semibold px-2 py-0.5 rounded-full border status-success">Active</span>
-                    </div>
-                  </div>
-                ))}
-                {users.length === 0 && <p className="text-xs text-muted-foreground">No users found.</p>}
               </div>
             </div>
           )}
@@ -507,29 +453,6 @@ export default function Settings() {
           )}
         </motion.div>
       </div>
-
-      {showAddUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
-          <div className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-md mx-4">
-            <div className="p-5 border-b border-border">
-              <h3 className="font-bold text-sm">Add User</h3>
-            </div>
-            <div className="p-5 space-y-3">
-              <input value={newUser.name} onChange={(e) => setNewUser((prev) => ({ ...prev, name: e.target.value }))} placeholder="Full Name" className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background" />
-              <input value={newUser.email} onChange={(e) => setNewUser((prev) => ({ ...prev, email: e.target.value }))} placeholder="Email" className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background" />
-              <input type="password" value={newUser.password} onChange={(e) => setNewUser((prev) => ({ ...prev, password: e.target.value }))} placeholder="Password" className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background" />
-              <select value={newUser.role} onChange={(e) => setNewUser((prev) => ({ ...prev, role: e.target.value as 'ADMIN' | 'USER' }))} className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background">
-                <option value="USER">USER</option>
-                <option value="ADMIN">ADMIN</option>
-              </select>
-            </div>
-            <div className="p-5 border-t border-border flex gap-3 justify-end">
-              <button onClick={() => setShowAddUser(false)} className="px-4 py-2 rounded-lg border border-border text-sm font-semibold hover:bg-muted transition-colors">Cancel</button>
-              <button onClick={addUser} className="px-5 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-bold">Create User</button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

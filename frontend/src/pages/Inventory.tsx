@@ -407,7 +407,7 @@ export default function Inventory() {
                 </div>
                 <div>
                   <label className="text-xs font-semibold text-muted-foreground block mb-1.5">Quantity</label>
-                  <input type="number" value={adjustQuantity} onChange={(e) => setAdjustQuantity(Number(e.target.value))} placeholder="0" className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50" />
+                  <input type="number" value={adjustQuantity === 0 ? '' : adjustQuantity} onChange={(e) => setAdjustQuantity(Number(e.target.value) || 0)} placeholder="0" className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50" />
                 </div>
                 <div>
                   <label className="text-xs font-semibold text-muted-foreground block mb-1.5">Notes</label>

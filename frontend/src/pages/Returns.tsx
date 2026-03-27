@@ -270,9 +270,9 @@ export default function Returns() {
                   type="number"
                   min={0}
                   max={item.maxQty}
-                  value={item.quantity}
+                  value={item.quantity === 0 ? '' : item.quantity}
                   onChange={(event) => {
-                    const quantity = Number(event.target.value);
+                    const quantity = Number(event.target.value) || 0;
                     setDraftItems((prev) =>
                       prev.map((row) =>
                         row.productId === item.productId
@@ -287,9 +287,9 @@ export default function Returns() {
                 <input
                   type="number"
                   min={0}
-                  value={item.unitPrice}
+                  value={item.unitPrice === 0 ? '' : item.unitPrice}
                   onChange={(event) => {
-                    const unitPrice = Number(event.target.value);
+                    const unitPrice = Number(event.target.value) || 0;
                     setDraftItems((prev) =>
                       prev.map((row) =>
                         row.productId === item.productId

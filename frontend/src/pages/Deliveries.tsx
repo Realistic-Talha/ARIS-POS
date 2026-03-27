@@ -178,9 +178,9 @@ export default function Deliveries() {
                 <select value={form.productId} onChange={(e) => setForm((prev) => ({ ...prev, productId: e.target.value }))} className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground">
                   {products.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}
                 </select>
-                <input type="number" value={form.quantity} onChange={(e) => setForm((prev) => ({ ...prev, quantity: Number(e.target.value) }))} placeholder="Quantity" className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground" />
+                <input type="number" value={form.quantity === 0 ? '' : form.quantity} onChange={(e) => setForm((prev) => ({ ...prev, quantity: Number(e.target.value) || 0 }))} placeholder="Quantity" className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground" />
                 <input value={form.address} onChange={(e) => setForm((prev) => ({ ...prev, address: e.target.value }))} placeholder="Delivery address" className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground" />
-                <input type="number" value={form.deliveryCharge} onChange={(e) => setForm((prev) => ({ ...prev, deliveryCharge: Number(e.target.value) }))} placeholder="Delivery charge" className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground" />
+                <input type="number" value={form.deliveryCharge === 0 ? '' : form.deliveryCharge} onChange={(e) => setForm((prev) => ({ ...prev, deliveryCharge: Number(e.target.value) || 0 }))} placeholder="Delivery charge" className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground" />
               </div>
               <div className="p-5 border-t border-border flex gap-3 justify-end">
                 <button onClick={() => setShowNew(false)} className="px-4 py-2 rounded-lg border border-border text-sm font-semibold hover:bg-muted transition-colors">Cancel</button>

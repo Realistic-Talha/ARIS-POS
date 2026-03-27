@@ -600,7 +600,7 @@ export default function POS() {
                   type="number"
                   min={0}
                   max={subtotal}
-                  value={discount}
+                  value={discount === 0 ? '' : discount}
                   onChange={(e) => setDiscount(Number(e.target.value) || 0)}
                   placeholder="0"
                   className="flex-1 rounded-xl border border-border/70 bg-background/85 px-3 py-2 text-sm font-semibold text-foreground shadow-sm outline-none transition-colors focus:ring-2 focus:ring-primary/40 dark:bg-background/70"

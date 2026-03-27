@@ -239,8 +239,8 @@ export default function Purchases() {
                           <option value="">Select product...</option>
                           {products.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}
                         </select>
-                        <input type="number" value={item.quantity} onChange={(e) => setItems((prev) => prev.map((row, rowIndex) => rowIndex === index ? { ...row, quantity: Number(e.target.value) } : row))} className="w-20 px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground" />
-                        <input type="number" value={item.costPrice} onChange={(e) => setItems((prev) => prev.map((row, rowIndex) => rowIndex === index ? { ...row, costPrice: Number(e.target.value) } : row))} className="w-28 px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground" />
+                        <input type="number" value={item.quantity === 0 ? '' : item.quantity} onChange={(e) => setItems((prev) => prev.map((row, rowIndex) => rowIndex === index ? { ...row, quantity: Number(e.target.value) || 0 } : row))} className="w-20 px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground" />
+                        <input type="number" value={item.costPrice === 0 ? '' : item.costPrice} onChange={(e) => setItems((prev) => prev.map((row, rowIndex) => rowIndex === index ? { ...row, costPrice: Number(e.target.value) || 0 } : row))} className="w-28 px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground" />
                         {items.length > 1 && <button onClick={() => removeItem(index)} className="p-2 text-muted-foreground hover:text-destructive">×</button>}
                       </div>
                     ))}

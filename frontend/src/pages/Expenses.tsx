@@ -166,7 +166,7 @@ export default function Expenses() {
                 <select value={form.category} onChange={(e) => setForm((prev) => ({ ...prev, category: e.target.value }))} className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground">
                   {['FUEL', 'WAGES', 'SHOP_RENT', 'MAINTENANCE', 'UTILITIES', 'OTHER'].map((category) => <option key={category}>{category}</option>)}
                 </select>
-                <input type="number" value={form.amount} onChange={(e) => setForm((prev) => ({ ...prev, amount: Number(e.target.value) }))} className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground" />
+                <input type="number" value={form.amount === 0 ? '' : form.amount} onChange={(e) => setForm((prev) => ({ ...prev, amount: Number(e.target.value) || 0 }))} className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground" />
                 <input type="date" value={form.date} onChange={(e) => setForm((prev) => ({ ...prev, date: e.target.value }))} className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground" />
                 <textarea rows={2} value={form.notes} onChange={(e) => setForm((prev) => ({ ...prev, notes: e.target.value }))} className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground resize-none" />
               </div>

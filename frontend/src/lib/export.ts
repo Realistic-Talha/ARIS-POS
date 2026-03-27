@@ -22,6 +22,57 @@ const INDUSTRIAL_COLORS = {
   neutral: [100, 116, 139] as [number, number, number],
 };
 
+type PdfTheme = {
+  primary: [number, number, number];
+  secondary: [number, number, number];
+  accent: [number, number, number];
+  neutral: [number, number, number];
+};
+
+const PDF_THEMES: Record<'default' | 'sales' | 'inventory' | 'credit', PdfTheme> = {
+  default: {
+    primary: INDUSTRIAL_COLORS.slate,
+    secondary: INDUSTRIAL_COLORS.steel,
+    accent: INDUSTRIAL_COLORS.accent,
+    neutral: INDUSTRIAL_COLORS.neutral,
+  },
+  sales: {
+    primary: [17, 24, 39],
+    secondary: [37, 99, 235],
+    accent: [16, 185, 129],
+    neutral: [100, 116, 139],
+  },
+  inventory: {
+    primary: [22, 101, 52],
+    secondary: [34, 197, 94],
+    accent: [5, 150, 105],
+    neutral: [100, 116, 139],
+  },
+  credit: {
+    primary: [49, 46, 129],
+    secondary: [79, 70, 229],
+    accent: [14, 165, 233],
+    neutral: [100, 116, 139],
+  },
+};
+
+let cachedLogoDataUrl: string | null = null;
+let logoLoadPromise: Promise<string | null> | null = null;
+
+const CURRENCY_FIELD_HINTS = [
+  'amount',
+  'total',
+  'price',
+  'cost',
+  'rate',
+  'balance',
+  'charge',
+  'credit',
+  'debit',
+  'refund',
+  'discount',
+];
+
 function getDateToken(date = new Date()) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -55,7 +106,10 @@ function normalizeValue(value: unknown) {
   }
 
   if (typeof value === 'number') {
-    return Number.isFinite(value) ? value.toLocaleString() : '-';
+    if (!Number.isFinite(value)) return '-';
+    return Number.isInteger(value)
+      ? value.toLocaleString()
+      : value.toLocaleString(undefined, { maximumFractionDigits: 2 });
   }
 
   if (typeof value === 'boolean') {
@@ -75,6 +129,56 @@ function toTitleCase(input: string) {
 
 function getCurrencyPrefix() {
   return BUSINESS_PROFILE.currency === 'PKR' ? 'Rs.' : `${BUSINESS_PROFILE.currency} `;
+}
+
+function resolveTheme(title: string, filename?: string): PdfTheme {
+  const token = `${title} ${filename ?? ''}`.toLowerCase();
+  if (token.includes('sale') || token.includes('invoice') || token.includes('pos')) return PDF_THEMES.sales;
+  if (token.includes('inventory') || token.includes('stock') || token.includes('purchase') || token.includes('supplier')) return PDF_THEMES.inventory;
+  if (token.includes('credit') || token.includes('ledger') || token.includes('customer payment') || token.includes('payment')) return PDF_THEMES.credit;
+  return PDF_THEMES.default;
+}
+
+async function getLogoDataUrl() {
+  if (cachedLogoDataUrl) return cachedLogoDataUrl;
+  if (logoLoadPromise) return logoLoadPromise;
+
+  logoLoadPromise = (async () => {
+    try {
+      const url = BUSINESS_PROFILE.logoPath.startsWith('http')
+        ? BUSINESS_PROFILE.logoPath
+        : `${window.location.origin}${BUSINESS_PROFILE.logoPath}`;
+      const response = await fetch(url);
+      if (!response.ok) return null;
+      const blob = await response.blob();
+      const dataUrl = await new Promise<string | null>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+        reader.onerror = () => resolve(null);
+        reader.readAsDataURL(blob);
+      });
+      cachedLogoDataUrl = dataUrl;
+      return dataUrl;
+    } catch {
+      return null;
+    } finally {
+      logoLoadPromise = null;
+    }
+  })();
+
+  return logoLoadPromise;
+}
+
+function looksLikeCurrencyField(key: string) {
+  const normalized = key.toLowerCase();
+  return CURRENCY_FIELD_HINTS.some((hint) => normalized.includes(hint));
+}
+
+function formatValueByKey(key: string, value: unknown) {
+  if (looksLikeCurrencyField(key) && typeof value === 'number' && Number.isFinite(value)) {
+    return `${getCurrencyPrefix()} ${value.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+  }
+  return normalizeValue(value);
 }
 
 // CSV Export utility
@@ -100,19 +204,26 @@ export function exportToCSV(filename: string, rows: Record<string, unknown>[]) {
   URL.revokeObjectURL(url);
 }
 
-function drawPdfHeader(doc: jsPDF, title: string, subtitle?: string) {
+async function drawPdfHeader(doc: jsPDF, title: string, subtitle: string | undefined, theme: PdfTheme) {
   const pageWidth = doc.internal.pageSize.getWidth();
   const headerHeight = 48;
   const leftX = 14;
   const rightX = pageWidth - 14;
-  const leftColumnWidth = 86;
+  const leftColumnWidth = 72;
   const rightColumnWidth = 72;
 
-  doc.setFillColor(...INDUSTRIAL_COLORS.slate);
+  doc.setFillColor(...theme.primary);
   doc.rect(0, 0, pageWidth, headerHeight, 'F');
 
-  doc.setFillColor(...INDUSTRIAL_COLORS.steel);
+  doc.setFillColor(...theme.secondary);
   doc.rect(0, headerHeight - 7, pageWidth, 7, 'F');
+
+  const logoDataUrl = await getLogoDataUrl();
+  if (logoDataUrl) {
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(leftX, 8, 20, 20, 3, 3, 'F');
+    doc.addImage(logoDataUrl, 'PNG', leftX + 1.5, 9.5, 17, 17, undefined, 'FAST');
+  }
 
   const businessNameLines = doc.splitTextToSize(BUSINESS_PROFILE.name, leftColumnWidth);
   const titleLines = doc.splitTextToSize(title.toUpperCase(), rightColumnWidth);
@@ -122,15 +233,15 @@ function drawPdfHeader(doc: jsPDF, title: string, subtitle?: string) {
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(16);
   doc.setFont('helvetica', 'bold');
-  doc.text(businessNameLines, leftX, 12);
+  doc.text(businessNameLines, leftX + 24, 12);
 
   const brandBlockBottom = 12 + (businessNameLines.length - 1) * nameLineHeight;
 
   doc.setFontSize(9);
   doc.setFont('helvetica', 'normal');
-  doc.text(BUSINESS_PROFILE.tagline, leftX, brandBlockBottom + 5);
-  doc.text(BUSINESS_PROFILE.address, leftX, brandBlockBottom + 10);
-  doc.text(`Contact: ${BUSINESS_PROFILE.phone}`, leftX, brandBlockBottom + 15);
+  doc.text(BUSINESS_PROFILE.tagline, leftX + 24, brandBlockBottom + 5);
+  doc.text(BUSINESS_PROFILE.address, leftX + 24, brandBlockBottom + 10);
+  doc.text(`Contact: ${BUSINESS_PROFILE.phone}`, leftX + 24, brandBlockBottom + 15);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(titleLines.length > 1 ? 12 : 14);
@@ -150,7 +261,7 @@ function drawPdfHeader(doc: jsPDF, title: string, subtitle?: string) {
   return headerHeight;
 }
 
-function drawPdfFooter(doc: jsPDF) {
+function drawPdfFooter(doc: jsPDF, pageNumber?: number) {
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
 
@@ -162,64 +273,132 @@ function drawPdfFooter(doc: jsPDF) {
   doc.setFontSize(8);
   doc.text(BUSINESS_PROFILE.footerNote, 14, pageHeight - 10);
   doc.text('Shukriya - Thank you for your trust.', pageWidth - 14, pageHeight - 10, { align: 'right' });
+
+  if (pageNumber) {
+    doc.setFontSize(7.5);
+    doc.text(`Page ${pageNumber}`, pageWidth / 2, pageHeight - 10, { align: 'center' });
+  }
 }
 
-export function exportToPDF(
+function drawReportMetaStrip(doc: jsPDF, startY: number, subtitle: string | undefined, recordCount: number) {
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const left = 14;
+  const right = pageWidth - 14;
+  const stripHeight = 17;
+
+  doc.setFillColor(243, 247, 255);
+  doc.roundedRect(left, startY, right - left, stripHeight, 2.5, 2.5, 'F');
+  doc.setDrawColor(208, 218, 235);
+  doc.roundedRect(left, startY, right - left, stripHeight, 2.5, 2.5, 'S');
+
+  doc.setTextColor(...INDUSTRIAL_COLORS.slate);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.text('REPORT INFO', left + 4, startY + 5.5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.text(`Generated: ${new Date().toLocaleString('en-GB')}`, left + 4, startY + 11.8);
+  doc.text(`Records: ${recordCount.toLocaleString()}`, right - 4, startY + 11.8, { align: 'right' });
+
+  if (subtitle) {
+    doc.setFontSize(8);
+    doc.setTextColor(...INDUSTRIAL_COLORS.neutral);
+    const subtitleText = doc.splitTextToSize(subtitle, right - left - 8);
+    doc.text(subtitleText.slice(0, 1), left + 4, startY + 15.4);
+  }
+}
+
+export async function exportToPDF(
   title: string,
   columns: string[],
   rows: Array<Array<string | number>>,
   filename: string,
   subtitle?: string,
 ) {
-  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const theme = resolveTheme(title, filename);
+  const isWideTable = columns.length >= 8;
+  const doc = new jsPDF({
+    unit: 'mm',
+    format: 'a4',
+    orientation: isWideTable ? 'landscape' : 'portrait',
+  });
 
-  const headerBottomY = drawPdfHeader(doc, title, subtitle);
+  const headerBottomY = await drawPdfHeader(doc, title, subtitle, theme);
+  const metaY = headerBottomY + 6;
+  drawReportMetaStrip(doc, metaY, subtitle, rows.length);
+
+  const tableBody = rows.map((row) => row.map((cell) => normalizeValue(cell)));
+  if (tableBody.length === 0) {
+    tableBody.push(['No records found', ...new Array(Math.max(columns.length - 1, 0)).fill('')]);
+  }
+
+  const columnStyles = columns.reduce<Record<number, { halign?: 'left' | 'right' | 'center' }>>((acc, column, index) => {
+    const normalized = column.toLowerCase();
+    if (
+      normalized.includes('amount')
+      || normalized.includes('price')
+      || normalized.includes('rate')
+      || normalized.includes('total')
+      || normalized.includes('balance')
+      || normalized.includes('qty')
+      || normalized.includes('quantity')
+      || normalized.includes('stock')
+    ) {
+      acc[index] = { halign: 'right' };
+    }
+    return acc;
+  }, {});
 
   autoTable(doc, {
-    startY: headerBottomY + 8,
+    startY: metaY + 21,
     head: [columns],
-    body: rows.map((row) => row.map((cell) => normalizeValue(cell))),
+    body: tableBody,
     theme: 'grid',
     styles: {
       fontSize: 9,
       textColor: [15, 23, 42],
       lineColor: [203, 213, 225],
       lineWidth: 0.1,
-      cellPadding: 2.4,
+      cellPadding: 2.8,
+      overflow: 'linebreak',
+      valign: 'middle',
     },
     headStyles: {
-      fillColor: INDUSTRIAL_COLORS.steel,
+      fillColor: theme.secondary,
       textColor: [255, 255, 255],
       fontStyle: 'bold',
       halign: 'left',
     },
+    columnStyles,
     alternateRowStyles: {
       fillColor: [248, 250, 252],
     },
-    didDrawPage: () => {
-      drawPdfFooter(doc);
+    margin: { left: 14, right: 14 },
+    didDrawPage: (hookData) => {
+      drawPdfFooter(doc, hookData.pageNumber);
     },
   });
 
   doc.save(`${filename}.pdf`);
 }
 
-export function exportRecordsToPDF(
+export async function exportRecordsToPDF(
   title: string,
   rows: Record<string, unknown>[],
   filename: string,
   subtitle?: string,
 ) {
   if (!rows.length) {
-    exportToPDF(title, ['Info'], [['No records available']], filename, subtitle);
+    await exportToPDF(title, ['Info'], [['No records available']], filename, subtitle);
     return;
   }
 
   const keys = Object.keys(rows[0]);
   const columns = keys.map((key) => toTitleCase(key));
-  const tableRows = rows.map((row) => keys.map((key) => normalizeValue(row[key])));
+  const tableRows = rows.map((row) => keys.map((key) => formatValueByKey(key, row[key])));
 
-  exportToPDF(title, columns, tableRows, filename, subtitle);
+  await exportToPDF(title, columns, tableRows, filename, subtitle);
 }
 
 export interface InvoiceItem {
@@ -263,11 +442,11 @@ export interface CustomerLedgerPDFData {
   records: CustomerLedgerRecord[];
 }
 
-export function downloadInvoicePDF(data: InvoiceData) {
+export async function downloadInvoicePDF(data: InvoiceData) {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
-  const headerBottomY = drawPdfHeader(doc, 'Tax Invoice', `Invoice #: ${data.invoiceNum}`);
+  const headerBottomY = await drawPdfHeader(doc, 'Tax Invoice', `Invoice #: ${data.invoiceNum}`, PDF_THEMES.sales);
   const contentTop = headerBottomY + 4;
   const contentHeight = pageHeight - contentTop - 21;
 
@@ -498,10 +677,10 @@ export function downloadThermalReceiptPDF(data: InvoiceData) {
   doc.save(`${data.invoiceNum}-receipt.pdf`);
 }
 
-export function exportCustomerLedgerPDF(data: CustomerLedgerPDFData) {
+export async function exportCustomerLedgerPDF(data: CustomerLedgerPDFData) {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
-  const headerBottomY = drawPdfHeader(doc, 'Customer Ledger Statement', data.customerName);
+  const headerBottomY = await drawPdfHeader(doc, 'Customer Ledger Statement', data.customerName, PDF_THEMES.credit);
   const currencyPrefix = getCurrencyPrefix();
   const cardTop = headerBottomY + 8;
   const leftCardX = 14;
@@ -539,7 +718,15 @@ export function exportCustomerLedgerPDF(data: CustomerLedgerPDFData) {
   autoTable(doc, {
     startY: cardTop + 39,
     head: [['Date', 'Type', 'Reference', 'Narration', 'Debit (Rs.)', 'Credit (Rs.)', 'Balance (Rs.)']],
-    body: data.records.map((entry) => [
+    body: (data.records.length ? data.records : [{
+      date: '-',
+      type: 'Sale',
+      reference: '-',
+      narration: 'No ledger records found for this customer.',
+      debit: 0,
+      credit: 0,
+      balance: data.closingBalance,
+    }]).map((entry) => [
       entry.date,
       entry.type,
       entry.reference,
@@ -554,7 +741,8 @@ export function exportCustomerLedgerPDF(data: CustomerLedgerPDFData) {
       textColor: [15, 23, 42],
       lineColor: [203, 213, 225],
       lineWidth: 0.1,
-      cellPadding: 2,
+      cellPadding: 2.3,
+      overflow: 'linebreak',
     },
     headStyles: {
       fillColor: INDUSTRIAL_COLORS.steel,
@@ -562,6 +750,10 @@ export function exportCustomerLedgerPDF(data: CustomerLedgerPDFData) {
       fontStyle: 'bold',
     },
     columnStyles: {
+      0: { cellWidth: 24 },
+      1: { cellWidth: 16 },
+      2: { cellWidth: 26 },
+      3: { cellWidth: 52 },
       4: { halign: 'right' },
       5: { halign: 'right' },
       6: { halign: 'right' },
@@ -569,8 +761,20 @@ export function exportCustomerLedgerPDF(data: CustomerLedgerPDFData) {
     alternateRowStyles: {
       fillColor: [248, 250, 252],
     },
-    didDrawPage: () => {
-      drawPdfFooter(doc);
+    didParseCell: (hookData) => {
+      if (hookData.section !== 'body') return;
+      if (hookData.column.index === 4 && hookData.cell.raw !== '-') {
+        hookData.cell.styles.textColor = [220, 38, 38];
+      }
+      if (hookData.column.index === 5 && hookData.cell.raw !== '-') {
+        hookData.cell.styles.textColor = [22, 163, 74];
+      }
+      if (hookData.column.index === 6) {
+        hookData.cell.styles.fontStyle = 'bold';
+      }
+    },
+    didDrawPage: (hookData) => {
+      drawPdfFooter(doc, hookData.pageNumber);
     },
   });
 

@@ -11,6 +11,11 @@ type LedgerEntry = {
   balance: number;
 };
 
+type CustomerOption = {
+  id: string;
+  name: string;
+};
+
 type PaymentEntry = {
   customer: string;
   amount: number;
@@ -38,6 +43,7 @@ type CustomerLedgerDetails = {
 export default function CreditLedger() {
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
   const [payments, setPayments] = useState<PaymentEntry[]>([]);
+  const [paymentCustomers, setPaymentCustomers] = useState<CustomerOption[]>([]);
   const [visibleLedger, setVisibleLedger] = useState(20);
   const [visiblePayments, setVisiblePayments] = useState(20);
   const [visibleRecords, setVisibleRecords] = useState(20);
@@ -56,14 +62,17 @@ export default function CreditLedger() {
       api.get('/customers/payments/recent'),
     ]);
 
-    const customers = (customersResponse.data as any[]).map((customer) => ({
+    const customersRaw = customersResponse.data as any[];
+    const customers = customersRaw.map((customer) => ({
       id: customer.id,
       customer: customer.name,
       phone: customer.phone ?? '-',
       balance: toNumber(customer.creditBalance),
     }));
 
-    setLedger(customers.filter((customer) => customer.balance > 0));
+    const customersWithCredit = customers.filter((customer) => customer.balance > 0);
+
+    setLedger(customersWithCredit);
     setPayments(
       (paymentsResponse.data as any[]).map((payment) => ({
         customer: payment.customer?.name ?? '-',
@@ -72,11 +81,23 @@ export default function CreditLedger() {
         note: payment.notes ?? '',
       })),
     );
+    setPaymentCustomers(
+      customersWithCredit.map((customer) => ({
+        id: customer.id,
+        name: customer.customer,
+      })),
+    );
     setVisibleLedger(20);
     setVisiblePayments(20);
 
-    if (!selectedCustomerId && customers.length > 0) {
-      setSelectedCustomerId(customers[0].id);
+    // Keep selected payment customer in sync with customers having credit.
+    if (customersWithCredit.length > 0) {
+      const hasSelectedCustomer = customersWithCredit.some((customer) => customer.id === selectedCustomerId);
+      if (!selectedCustomerId || !hasSelectedCustomer) {
+        setSelectedCustomerId(customersWithCredit[0].id);
+      }
+    } else {
+      setSelectedCustomerId('');
     }
   };
 
@@ -196,7 +217,15 @@ export default function CreditLedger() {
             <Download className="w-4 h-4" />
             Export CSV
           </button>
-          <button onClick={() => setShowPayment(true)} className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-primary text-primary-foreground text-sm font-semibold shadow-lg shadow-primary/25 hover:brightness-110 transition-all">
+          <button
+            onClick={() => {
+              if (!selectedCustomerId && paymentCustomers.length > 0) {
+                setSelectedCustomerId(paymentCustomers[0].id);
+              }
+              setShowPayment(true);
+            }}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-primary text-primary-foreground text-sm font-semibold shadow-lg shadow-primary/25 hover:brightness-110 transition-all"
+          >
             <DollarSign className="w-4 h-4" />Record Payment
           </button>
         </div>
@@ -369,10 +398,10 @@ export default function CreditLedger() {
               <div className="p-5 space-y-3">
                 <label className="text-xs font-semibold text-muted-foreground">Customer</label>
                 <select value={selectedCustomerId} onChange={(e) => setSelectedCustomerId(e.target.value)} className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground">
-                  {ledger.map((entry) => <option key={entry.id} value={entry.id}>{entry.customer}</option>)}
+                  {paymentCustomers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}
                 </select>
                 <label className="text-xs font-semibold text-muted-foreground">Amount (Rs.)</label>
-                <input type="number" value={amount} onChange={(e) => setAmount(Number(e.target.value))} className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground" />
+                <input type="number" value={amount === 0 ? '' : amount} onChange={(e) => setAmount(Number(e.target.value) || 0)} className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground" />
                 <label className="text-xs font-semibold text-muted-foreground">Notes</label>
                 <input value={notes} onChange={(e) => setNotes(e.target.value)} className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background text-foreground" />
               </div>
@@ -380,7 +409,8 @@ export default function CreditLedger() {
                 <button onClick={() => setShowPayment(false)} className="px-4 py-2 rounded-lg border border-border text-sm font-semibold hover:bg-muted transition-colors">Cancel</button>
                 <button
                   onClick={async () => {
-                    if (!selectedCustomerId || amount <= 0) return;
+                    const isValidCustomer = paymentCustomers.some((customer) => customer.id === selectedCustomerId);
+                    if (!isValidCustomer || amount <= 0) return;
                     await api.post(`/customers/${selectedCustomerId}/payments`, { amount, notes });
                     setShowPayment(false);
                     setAmount(0);

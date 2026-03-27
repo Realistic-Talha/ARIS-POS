@@ -17,10 +17,11 @@ import { ReportsModule } from './modules/reports/reports.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { SettingsModule } from './modules/settings/settings.module';
 import { ReturnsModule } from './modules/returns/returns.module';
+import { CategoriesModule } from './modules/categories/categories.module';
 import { IdempotencyInterceptor } from './common/idempotency.interceptor';
 
 @Module({
-  imports: [PrismaModule, AuthModule, UsersModule, ProductsModule, InventoryModule, SalesModule, SuppliersModule, CustomersModule, PurchasesModule, ExpensesModule, DeliveriesModule, ReportsModule, DashboardModule, SettingsModule, ReturnsModule],
+  imports: [PrismaModule, AuthModule, UsersModule, ProductsModule, InventoryModule, SalesModule, SuppliersModule, CustomersModule, PurchasesModule, ExpensesModule, DeliveriesModule, ReportsModule, DashboardModule, SettingsModule, ReturnsModule, CategoriesModule],
   controllers: [AppController],
   providers: [
     AppService,
